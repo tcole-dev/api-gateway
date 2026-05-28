@@ -15,6 +15,8 @@ public class GatewayConfig {
 
     private String redisPassword;
 
+    private String jwtSecret;
+
     private int requestBodyMaxSize;
 
     private String localRoute;

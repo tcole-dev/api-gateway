@@ -25,6 +25,7 @@
         <!-- 4.2.5.Final → 4.1.100.Final 兼容Redisson -->
         <netty.version>4.1.100.Final</netty.version>
         <redisson.version>3.24.3</redisson.version>
+        <jjwt.version>0.12.5</jjwt.version>
     </properties>
 
     <!-- ====================== 这里统一管理所有版本 ====================== -->
@@ -71,6 +72,22 @@
                         <artifactId>*</artifactId>
                     </exclusion>
                 </exclusions>
+            </dependency>
+
+            <dependency>
+                <groupId>io.jsonwebtoken</groupId>
+                <artifactId>jjwt-api</artifactId>
+                <version>${jjwt.version}</version>
+            </dependency>
+            <dependency>
+                <groupId>io.jsonwebtoken</groupId>
+                <artifactId>jjwt-impl</artifactId>
+                <version>${jjwt.version}</version>
+            </dependency>
+            <dependency>
+                <groupId>io.jsonwebtoken</groupId>
+                <artifactId>jjwt-jackson</artifactId>
+                <version>${jjwt.version}</version>
             </dependency>
         </dependencies>
     </dependencyManagement>

@@ -31,6 +31,9 @@ public class RouteDefinition {
     // 限流规则，单位：每秒允许的请求数
     private int limit;
 
+    // 认证路径列表：null/空=不认证，["*"]=全路径认证，["/api/user/**","/web/login"]=指定路径认证
+    private List<String> autexcludeAuthPaths;
+
     // 熔断阈值，单位：百分比，超过该值则触发熔断
     private int circuitBreakerLimit;
 

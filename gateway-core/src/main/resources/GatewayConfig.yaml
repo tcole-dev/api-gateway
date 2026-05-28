@@ -3,6 +3,7 @@ redisAddress: "localhost"
 redisPort: 6379
 requestBodyMaxSize: 10240
 localRoute: "testRoute.yaml"
+jwtSecret: "myGatewaySecretKeyForJwtTokenSigningAndValidation2024"
 
 # 可信代理白名单（CIDR格式）
 # 右向左解析 X-Forwarded-For 时跳过这些IP

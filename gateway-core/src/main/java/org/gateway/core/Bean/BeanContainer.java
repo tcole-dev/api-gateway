@@ -6,6 +6,7 @@ import org.gateway.common.utils.YamlUtil;
 import org.gateway.core.balance.BalanceLoader;
 import org.gateway.core.client.RedissonComponent;
 import org.gateway.core.filter.FilterChain;
+import org.gateway.core.filter.impl.AuthFilter;
 import org.gateway.core.filter.impl.ErrorFilter;
 import org.gateway.core.filter.impl.RateLimitFilter;
 import org.gateway.core.proxy.ProxyService;
@@ -86,10 +87,11 @@ public class BeanContainer {
         ProxyService proxyService = new ProxyService();
         beanMap.put(ProxyService.class, proxyService);
 
-        // 7. 注册 FilterChain + ErrorFilter + RateLimitFilter
+        // 7. 注册 FilterChain + ErrorFilter + RateLimitFilter + AuthFilter
         FilterChain filterChain = new FilterChain(routeManager, proxyService);
         filterChain.addFilter(new ErrorFilter());
         filterChain.addFilter(new RateLimitFilter());
+        filterChain.addFilter(new AuthFilter());
         beanMap.put(FilterChain.class, filterChain);
     }
 
