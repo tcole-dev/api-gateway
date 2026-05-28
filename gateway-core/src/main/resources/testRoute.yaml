@@ -4,7 +4,7 @@ routes:
     path: /api/user/**
     order: 10
     limit: 100
-    auth:
+    authPaths:
       - "*"
     circuitBreakerLimit: 50
     serviceInstances:
@@ -29,7 +29,7 @@ routes:
     path: /api/order/**
     order: 20
     limit: 80
-    auth:
+    authPaths:
       - /api/order/submit
       - /api/order/pay/**
     circuitBreakerLimit: 60

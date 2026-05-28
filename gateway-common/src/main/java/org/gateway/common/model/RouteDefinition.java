@@ -32,7 +32,7 @@ public class RouteDefinition {
     private int limit;
 
     // 认证路径列表：null/空=不认证，["*"]=全路径认证，["/api/user/**","/web/login"]=指定路径认证
-    private List<String> autexcludeAuthPaths;
+    private List<String> authPaths;
 
     // 熔断阈值，单位：百分比，超过该值则触发熔断
     private int circuitBreakerLimit;

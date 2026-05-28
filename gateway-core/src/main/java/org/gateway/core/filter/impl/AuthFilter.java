@@ -51,12 +51,12 @@ public class AuthFilter extends AbstractGatewayFilter {
         RouteDefinition route = request.getAttribute("route");
 
         // 未配置 auth 或空列表，直接放行
-        if (route == null || route.getAutexcludeAuthPaths() == null || route.getAutexcludeAuthPaths().isEmpty()) {
+        if (route == null || route.getAuthPaths() == null || route.getAuthPaths().isEmpty()) {
             return null;
         }
 
         // 判断当前路径是否需要认证
-        if (!needAuth(route.getAutexcludeAuthPaths(), request.getPath())) {
+        if (!needAuth(route.getAuthPaths(), request.getPath())) {
             return null;
         }
 

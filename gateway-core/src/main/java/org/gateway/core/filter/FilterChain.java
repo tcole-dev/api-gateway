@@ -61,7 +61,7 @@ public class FilterChain implements Component {
             // 1. 路由匹配（提前到过滤器之前，供限流等过滤器使用）
             RouteDefinition route = routeManager.matchRoute(request.getPath());
             if (route == null) {
-                return CompletableFuture.failedFuture(new RouteNotFoundException(request.getPath()));
+                return failedWith(request, new RouteNotFoundException(request.getPath()));
             }
             request.setAttribute("route", route);
             request.setAttribute("routeId", route.getRouteId());
@@ -74,13 +74,21 @@ public class FilterChain implements Component {
             }
         } catch (Exception e) {
             // pre-filter 异常也统一走 ErrorFilter 路径
-            return CompletableFuture.failedFuture(e);
+            return failedWith(request, e);
         }
 
         // 3. 代理转发 → 后置过滤器 → 异常过滤器（异步编排）
         return proxyService.execute(request)
                 .thenApply(response -> executePostFilters(request, response))
                 .exceptionally(ex -> executeErrorFilters(request, ex));
+    }
+
+    /**
+     * 构造失败 Future 并经过异常过滤器处理
+     */
+    private CompletableFuture<GatewayResponse> failedWith(GatewayRequest request, Throwable ex) {
+        return CompletableFuture.<GatewayResponse>failedFuture(ex)
+                .exceptionally(e -> executeErrorFilters(request, e));
     }
 
     /**
@@ -126,6 +134,22 @@ public class FilterChain implements Component {
     }
 
     /**
+     * 记录过滤器耗时到 request 上下文
+     *
+     * @param request   请求
+     * @param filterId  过滤器ID
+     * @param startTime 开始时间戳(ms)
+     */
+    @SuppressWarnings("unchecked")
+    private void recordFilterTime(GatewayRequest request, String filterId, long startTime) {
+        long elapsed = System.currentTimeMillis() - startTime;
+        List<String> filterLogs = request.getAttribute("filterLogs");
+        if (filterLogs != null) {
+            filterLogs.add(filterId + "=" + elapsed + "ms");
+        }
+    }
+
+    /**
      * 执行前置过滤器
      *
      * @return 不为 null 表示中断链路（如限流拒绝）
@@ -134,12 +158,15 @@ public class FilterChain implements Component {
         logFilter.preFilter(request);
 
         for (AbstractGatewayFilter filter : preFilters) {
+            long start = System.currentTimeMillis();
             try {
                 GatewayResponse resp = filter.preFilter(request);
+                recordFilterTime(request, filter.getId(), start);
                 if (resp != null) {
                     return resp;
                 }
             } catch (Exception e) {
+                recordFilterTime(request, filter.getId(), start);
                 logFilter.printPartialLog(request, filter.getId(), "pre");
                 throw e;
             }
@@ -154,10 +181,13 @@ public class FilterChain implements Component {
         GatewayResponse current = response;
 
         for (AbstractGatewayFilter filter : postFilters) {
+            long start = System.currentTimeMillis();
             try {
                 GatewayResponse resp = filter.postFilter(request, current);
+                recordFilterTime(request, filter.getId(), start);
                 current = (resp != null) ? resp : current;
             } catch (Exception e) {
+                recordFilterTime(request, filter.getId(), start);
                 logFilter.printPartialLog(request, filter.getId(), "post");
                 throw e;
             }
@@ -175,12 +205,15 @@ public class FilterChain implements Component {
         Throwable cause = (ex.getCause() != null) ? ex.getCause() : ex;
 
         for (AbstractGatewayFilter filter : errorFilters) {
+            long start = System.currentTimeMillis();
             try {
                 GatewayResponse resp = filter.errorFilter(request, cause);
+                recordFilterTime(request, filter.getId(), start);
                 if (resp != null) {
                     return resp;
                 }
             } catch (Exception e) {
+                recordFilterTime(request, filter.getId(), start);
                 log.error("异常过滤器 {} 执行异常: {}", filter.getId(), e.getMessage(), e);
             }
         }
