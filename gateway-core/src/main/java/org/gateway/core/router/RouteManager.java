@@ -13,6 +13,7 @@ import org.gateway.common.utils.YamlUtil;
 import org.gateway.core.bean.BeanContainer;
 import org.gateway.core.bean.Component;
 import org.gateway.core.balance.BalanceLoader;
+import org.gateway.core.filter.FilterChain;
 import org.gateway.core.client.RedissonComponent;
 import org.redisson.api.RMap;
 import org.redisson.api.RTopic;
@@ -133,6 +134,7 @@ public class RouteManager implements Component {
 
             this.compiledRoutes = routeSort(this.routeMap);
             BeanContainer.getBean(BalanceLoader.class).resetWeightState();
+            BeanContainer.getBean(FilterChain.class).clearRateLimiters();
             log.info("路由表已从Redis更新，当前路由数量：{}", this.compiledRoutes.size());
         }
     }
@@ -146,6 +148,10 @@ public class RouteManager implements Component {
         this.routeMap.putAll(testRoutes);
         this.compiledRoutes = routeSort(this.routeMap);
         BeanContainer.getBean(BalanceLoader.class).resetWeightState();
+        FilterChain fc = BeanContainer.getBean(FilterChain.class);
+        if (fc != null) {
+            fc.clearRateLimiters();
+        }
 
         log.info("本地路由已加载，当前路由数量：{}", this.compiledRoutes.size());
     }

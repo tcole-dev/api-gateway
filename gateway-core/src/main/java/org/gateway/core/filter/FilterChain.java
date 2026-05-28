@@ -13,6 +13,7 @@ import org.gateway.common.model.GatewayResponse;
 import org.gateway.common.model.RouteDefinition;
 import org.gateway.core.bean.Component;
 import org.gateway.core.filter.impl.LogFilter;
+import org.gateway.core.filter.impl.RateLimitFilter;
 import org.gateway.core.proxy.ProxyService;
 import org.gateway.core.router.RouteManager;
 
@@ -111,6 +112,17 @@ public class FilterChain implements Component {
         Collections.sort(preFilters);
         Collections.sort(postFilters);
         Collections.sort(errorFilters);
+    }
+
+    /**
+     * 清理限流器
+     */
+    public void clearRateLimiters() {
+        for (AbstractGatewayFilter filter : preFilters) {
+            if (filter instanceof RateLimitFilter rlf) {
+                rlf.clearLimiters();
+            }
+        }
     }
 
     /**

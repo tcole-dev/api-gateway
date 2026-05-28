@@ -1,6 +1,7 @@
 package org.gateway.core.filter.impl;
 
 import java.nio.charset.StandardCharsets;
+import java.util.Map;
 
 import org.gateway.common.enums.FilterPhase;
 import org.gateway.common.enums.FilterType;
@@ -55,6 +56,7 @@ public class ErrorFilter extends AbstractGatewayFilter {
         return GatewayResponse.builder()
                 .requestId(requestId)
                 .status(status)
+                .headers(Map.of("Content-Type", "application/json; charset=utf-8"))
                 .body(json.getBytes(StandardCharsets.UTF_8))
                 .build();
     }

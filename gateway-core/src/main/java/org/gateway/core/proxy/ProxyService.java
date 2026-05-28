@@ -17,7 +17,6 @@ import org.gateway.core.bean.BeanContainer;
 import org.gateway.core.bean.Component;
 import org.gateway.core.balance.BalanceLoader;
 import org.gateway.core.client.HttpClient;
-import org.gateway.core.router.RouteManager;
 
 import lombok.extern.slf4j.Slf4j;
 
@@ -28,12 +27,10 @@ import lombok.extern.slf4j.Slf4j;
 @Slf4j
 public class ProxyService implements Component {
 
-    private final RouteManager routeManager;
     private final BalanceLoader balanceLoader;
     private final HttpClient httpClient;
 
     public ProxyService() {
-        this.routeManager = BeanContainer.getBean(RouteManager.class);
         this.balanceLoader = BeanContainer.getBean(BalanceLoader.class);
         this.httpClient = BeanContainer.getBean(HttpClient.class);
     }
