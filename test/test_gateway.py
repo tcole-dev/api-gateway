@@ -213,6 +213,43 @@ def test_error_cases():
 
 
 # ============================================================
+#  7. 监控指标 - MetricFilter 不中断请求
+# ============================================================
+def test_metrics_filter():
+    section("7. 监控指标 (MetricFilter)")
+
+    # 发送多个请求，验证 MetricFilter 不影响正常响应
+    success_count = 0
+    for i in range(5):
+        r = requests.get(f"{GATEWAY}/api/user/metrics-test-{i}")
+        if r.status_code == 200:
+            success_count += 1
+
+    check("5次请求全部成功 (MetricFilter 未中断)",
+          success_count == 5,
+          f"成功: {success_count}/5")
+
+    # 验证响应包含正常业务数据
+    r = requests.get(f"{GATEWAY}/api/user/metrics-check")
+    data = r.json()
+    check("响应包含 serviceId (业务正常)",
+          "serviceId" in data,
+          f"keys: {list(data.keys())}")
+
+    check("serviceId 正确",
+          data.get("serviceId") == "user-service",
+          f"got: {data.get('serviceId')}")
+
+    # 验证不同路由的请求都能正常处理
+    r1 = requests.get(f"{GATEWAY}/api/user/test")
+    r2 = requests.get(f"{GATEWAY}/api/order/test")
+    check("user-service 请求正常",
+          r1.status_code == 200 and r1.json().get("serviceId") == "user-service")
+    check("order-service 请求正常",
+          r2.status_code == 200 and r2.json().get("serviceId") == "order-service")
+
+
+# ============================================================
 #  Main
 # ============================================================
 if __name__ == "__main__":
@@ -228,6 +265,7 @@ if __name__ == "__main__":
     test_proxy_headers()
     test_http_methods()
     test_error_cases()
+    test_metrics_filter()
 
     print(f"\n{'='*60}")
     print("  测试完成")

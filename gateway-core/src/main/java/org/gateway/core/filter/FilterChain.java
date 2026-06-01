@@ -13,6 +13,7 @@ import org.gateway.common.model.GatewayResponse;
 import org.gateway.common.model.RouteDefinition;
 import org.gateway.core.bean.Component;
 import org.gateway.core.filter.impl.LogFilter;
+import org.gateway.core.filter.impl.MetricFilter;
 import org.gateway.core.filter.impl.RateLimitFilter;
 import org.gateway.core.proxy.ProxyService;
 import org.gateway.core.router.RouteManager;
@@ -38,6 +39,9 @@ public class FilterChain implements Component {
     /** 日志过滤器（构造时自动创建，最先/最后执行） */
     private final LogFilter logFilter;
 
+    /** 监控过滤器（构造时自动创建，POST/ERROR 阶段执行） */
+    private final MetricFilter metricFilter;
+
     /** 路由管理器 */
     private final RouteManager routeManager;
 
@@ -48,6 +52,7 @@ public class FilterChain implements Component {
         this.routeManager = routeManager;
         this.proxyService = proxyService;
         this.logFilter = new LogFilter();
+        this.metricFilter = new MetricFilter();
     }
 
     /**
@@ -193,6 +198,9 @@ public class FilterChain implements Component {
             }
         }
 
+        // 监控过滤器（POST 阶段，记录成功请求）
+        metricFilter.postFilter(request, current);
+
         return logFilter.postFilter(request, current);
     }
 
@@ -200,7 +208,7 @@ public class FilterChain implements Component {
      * 执行异常过滤器
      */
     private GatewayResponse executeErrorFilters(GatewayRequest request, Throwable ex) {
-        logFilter.printPartialLog(request, null, "error");
+        logFilter.printPartialLog(request, null, "forward");
 
         Throwable cause = (ex.getCause() != null) ? ex.getCause() : ex;
 
@@ -210,6 +218,8 @@ public class FilterChain implements Component {
                 GatewayResponse resp = filter.errorFilter(request, cause);
                 recordFilterTime(request, filter.getId(), start);
                 if (resp != null) {
+                    // 监控过滤器（ERROR 阶段，记录异常请求）
+                    metricFilter.errorFilter(request, cause);
                     return resp;
                 }
             } catch (Exception e) {
@@ -225,10 +235,15 @@ public class FilterChain implements Component {
         String json = String.format("{\"requestId\":\"%s\",\"status\":%d,\"message\":\"%s\"}",
                 request.getRequestId(), status, message);
 
-        return GatewayResponse.builder()
+        GatewayResponse errorResponse = GatewayResponse.builder()
                 .requestId(request.getRequestId())
                 .status(status)
                 .body(json.getBytes(StandardCharsets.UTF_8))
                 .build();
+
+        // 监控过滤器（ERROR 阶段，记录异常请求）
+        metricFilter.errorFilter(request, cause);
+
+        return errorResponse;
     }
 }
