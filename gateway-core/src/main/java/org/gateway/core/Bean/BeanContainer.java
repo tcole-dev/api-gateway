@@ -4,11 +4,11 @@ import org.gateway.common.config.GatewayConfig;
 import org.gateway.common.enums.LoadBalanceStrategy;
 import org.gateway.common.utils.YamlUtil;
 import org.gateway.core.balance.BalanceLoader;
+import org.gateway.core.circuit.CircuitBreakerManager;
 import org.gateway.core.client.RedissonComponent;
 import org.gateway.core.filter.FilterChain;
 import org.gateway.core.filter.impl.AuthFilter;
 import org.gateway.core.filter.impl.ErrorFilter;
-import org.gateway.core.filter.impl.MetricFilter;
 import org.gateway.core.filter.impl.RateLimitFilter;
 import org.gateway.core.monitor.MetricCollector;
 import org.gateway.core.proxy.ProxyService;
@@ -93,8 +93,12 @@ public class BeanContainer {
         MetricCollector metricCollector = new MetricCollector();
         beanMap.put(MetricCollector.class, metricCollector);
 
-        // 8. 注册 FilterChain + ErrorFilter + RateLimitFilter + AuthFilter
-        FilterChain filterChain = new FilterChain(routeManager, proxyService);
+        // 8. 注册 CircuitBreakerManager
+        CircuitBreakerManager circuitBreakerManager = new CircuitBreakerManager();
+        beanMap.put(CircuitBreakerManager.class, circuitBreakerManager);
+
+        // 9. 注册 FilterChain + ErrorFilter + RateLimitFilter + AuthFilter
+        FilterChain filterChain = new FilterChain(routeManager, proxyService, circuitBreakerManager);
         filterChain.addFilter(new ErrorFilter());
         filterChain.addFilter(new RateLimitFilter());
         filterChain.addFilter(new AuthFilter());

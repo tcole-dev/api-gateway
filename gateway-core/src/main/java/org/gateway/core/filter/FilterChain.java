@@ -7,11 +7,13 @@ import java.util.List;
 import java.util.concurrent.CompletableFuture;
 
 import org.gateway.common.exception.GatewayBusinessException;
+import org.gateway.common.exception.RouteCircuitException;
 import org.gateway.common.exception.RouteNotFoundException;
 import org.gateway.common.model.GatewayRequest;
 import org.gateway.common.model.GatewayResponse;
 import org.gateway.common.model.RouteDefinition;
 import org.gateway.core.bean.Component;
+import org.gateway.core.circuit.CircuitBreakerManager;
 import org.gateway.core.filter.impl.LogFilter;
 import org.gateway.core.filter.impl.MetricFilter;
 import org.gateway.core.filter.impl.RateLimitFilter;
@@ -48,9 +50,13 @@ public class FilterChain implements Component {
     /** 代理转发服务 */
     private final ProxyService proxyService;
 
-    public FilterChain(RouteManager routeManager, ProxyService proxyService) {
+    /** 熔断器管理器 */
+    private final CircuitBreakerManager circuitBreakerManager;
+
+    public FilterChain(RouteManager routeManager, ProxyService proxyService, CircuitBreakerManager circuitBreakerManager) {
         this.routeManager = routeManager;
         this.proxyService = proxyService;
+        this.circuitBreakerManager = circuitBreakerManager;
         this.logFilter = new LogFilter();
         this.metricFilter = new MetricFilter();
     }
@@ -72,7 +78,14 @@ public class FilterChain implements Component {
             request.setAttribute("routeId", route.getRouteId());
             request.setAttribute("limit", route.getLimit());
 
-            // 2. 前置过滤器（同步快速路径：限流、鉴权等无IO操作）
+            // 2. 熔断器检查
+            if (!circuitBreakerManager.allowRequest(route.getRouteId())) {
+                return failedWith(request, new RouteCircuitException(route.getRouteId()));
+            }
+            // 记录熔断状态到 request 上下文，供后续过滤器使用
+            request.setAttribute("circuitStatus", circuitBreakerManager.getCircuitBreaker(route.getRouteId()).getState());
+
+            // 3. 前置过滤器（同步快速路径：限流、鉴权等无IO操作）
             GatewayResponse preResult = executePreFilters(request);
             if (preResult != null) {
                 return CompletableFuture.completedFuture(preResult);
@@ -82,9 +95,12 @@ public class FilterChain implements Component {
             return failedWith(request, e);
         }
 
-        // 3. 代理转发 → 后置过滤器 → 异常过滤器（异步编排）
+        // 4. 代理转发 → 后置过滤器 → 异常过滤器（异步编排）
         return proxyService.execute(request)
-                .thenApply(response -> executePostFilters(request, response))
+                .thenApply(response -> {
+                    circuitBreakerManager.record(request.getAttribute("routeId"), response.getStatus() < 400, request.getAttribute("circuitStatus"));
+                    return executePostFilters(request, response);
+                })
                 .exceptionally(ex -> executeErrorFilters(request, ex));
     }
 
