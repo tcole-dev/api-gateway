@@ -103,6 +103,9 @@ public class BeanContainer {
         filterChain.addFilter(new RateLimitFilter());
         filterChain.addFilter(new AuthFilter());
         beanMap.put(FilterChain.class, filterChain);
+
+        // 10. 所有组件就绪，初始化熔断器（RouteManager 构造时 CircuitBreakerManager 尚未注册）
+        circuitBreakerManager.reconcile(routeManager.getRouteMap());
     }
 
     // ========== 对外初始化入口 ==========

@@ -83,7 +83,8 @@ public class FilterChain implements Component {
                 return failedWith(request, new RouteCircuitException(route.getRouteId()));
             }
             // 记录熔断状态到 request 上下文，供后续过滤器使用
-            request.setAttribute("circuitStatus", circuitBreakerManager.getCircuitBreaker(route.getRouteId()).getState());
+            var cb = circuitBreakerManager.getCircuitBreaker(route.getRouteId());
+            request.setAttribute("circuitStatus", cb != null ? cb.getState() : null);
 
             // 3. 前置过滤器（同步快速路径：限流、鉴权等无IO操作）
             GatewayResponse preResult = executePreFilters(request);

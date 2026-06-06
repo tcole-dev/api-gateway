@@ -3,18 +3,26 @@ package org.gateway.core.monitor;
 import java.util.Set;
 import java.util.concurrent.*;
 
+import com.alibaba.fastjson2.JSON;
 import org.gateway.common.model.MetricData;
+import org.gateway.core.bean.BeanContainer;
 import org.gateway.core.bean.Component;
+import org.gateway.core.client.RedissonComponent;
+import org.redisson.api.RMap;
+import org.redisson.client.codec.StringCodec;
 import lombok.extern.slf4j.Slf4j;
 
 /**
  * 监控指标采集器
  * - 滑动窗口(60s) + 滑动直方图(15桶) + 精确最大值
  * - 按路由维度分组统计
- * - 定时清理过期路由、定时打印指标日志
+ * - 定时清理过期路由、定时打印指标日志、定时推送到 Redis
  */
 @Slf4j
 public class MetricCollector implements Component {
+
+    private static final String METRIC_GLOBAL_KEY = "METRIC:GLOBAL";
+    private static final String METRIC_ROUTE_PREFIX = "METRIC:ROUTE:";
 
     // 全局统计
     private final RouteStats global = new RouteStats();
@@ -23,6 +31,7 @@ public class MetricCollector implements Component {
     private static final long CLEANUP_MS = 5 * 60 * 1000;   // 清理间隔：5分钟
     private static final long EXPIRE_MS = 30 * 60 * 1000;   // 过期时间：30分钟
     private static final long LOG_INTERVAL_MS = 60 * 1000;   // 日志打印间隔：1分钟
+    private static final long PUSH_INTERVAL_MS = 60 * 1000;   // Redis推送间隔：10秒
     private final ScheduledExecutorService scheduler;
 
     public MetricCollector() {
@@ -35,6 +44,8 @@ public class MetricCollector implements Component {
         scheduler.scheduleAtFixedRate(this::cleanup, CLEANUP_MS, CLEANUP_MS, TimeUnit.MILLISECONDS);
         // 定时打印指标日志
         scheduler.scheduleAtFixedRate(this::logMetrics, LOG_INTERVAL_MS, LOG_INTERVAL_MS, TimeUnit.MILLISECONDS);
+        // 定时推送到 Redis（供 Admin 读取）
+        scheduler.scheduleAtFixedRate(this::pushToRedis, PUSH_INTERVAL_MS, PUSH_INTERVAL_MS, TimeUnit.MILLISECONDS);
     }
 
     /**
@@ -108,6 +119,31 @@ public class MetricCollector implements Component {
     public void shutdown() { scheduler.shutdown(); }
 
     // ======================== 内部方法 ========================
+
+    /**
+     * 推送指标到 Redis（供 Admin 读取）
+     */
+    private void pushToRedis() {
+        try {
+            RedissonComponent rc = BeanContainer.getBean(RedissonComponent.class);
+            if (rc == null || rc.getClient() == null) return;
+
+            // 全局指标
+            MetricData globalData = snapshot();
+            RMap<String, String> globalMap = rc.getClient().getMap(METRIC_GLOBAL_KEY, StringCodec.INSTANCE);
+            globalMap.put("data", JSON.toJSONString(globalData));
+
+            // 各路由指标
+            for (String routeId : getTrackedRoutes()) {
+                MetricData routeData = snapshot(routeId);
+                RMap<String, String> routeMap = rc.getClient().getMap(METRIC_ROUTE_PREFIX + routeId, StringCodec.INSTANCE);
+                routeMap.put("data", JSON.toJSONString(routeData));
+            }
+            log.info("指标信息已更新到 Redis");
+        } catch (Exception e) {
+            log.warn("指标推送到Redis异常: {}", e.getMessage());
+        }
+    }
 
     /**
      * 清理过期路由
