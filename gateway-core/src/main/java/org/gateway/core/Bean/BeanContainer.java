@@ -2,6 +2,7 @@ package org.gateway.core.bean;
 
 import org.gateway.common.config.GatewayConfig;
 import org.gateway.common.enums.LoadBalanceStrategy;
+import org.gateway.common.utils.DotenvUtil;
 import org.gateway.common.utils.YamlUtil;
 import org.gateway.core.balance.BalanceLoader;
 import org.gateway.core.circuit.CircuitBreakerManager;
@@ -65,8 +66,9 @@ public class BeanContainer {
 
     // ========== 内部初始化 ==========
     private void initBeans() {
-        // 1. 加载全局配置
+        // 1. 加载全局配置（支持 ${ENV_VAR} 占位符，优先级：系统环境变量 > .env）
         GatewayConfig gatewayConfig = YamlUtil.loadAs("GatewayConfig.yaml", GatewayConfig.class);
+        resolvePlaceholders(gatewayConfig);
         beanMap.put(GatewayConfig.class, gatewayConfig);
 
         // 2. 负载均衡器
@@ -103,10 +105,41 @@ public class BeanContainer {
         filterChain.addFilter(new RateLimitFilter());
         filterChain.addFilter(new AuthFilter());
         beanMap.put(FilterChain.class, filterChain);
+
+        // 10. 所有组件就绪，初始化熔断器（RouteManager 构造时 CircuitBreakerManager 尚未注册）
+        circuitBreakerManager.reconcile(routeManager.getRouteMap());
     }
 
     // ========== 对外初始化入口 ==========
     public static void init() {
         Holder.INSTANCE.initBeans();
+    }
+
+    /**
+     * 解析 GatewayConfig 中的 ${KEY} 占位符
+     * <p>
+     * 支持的字段：jwtSecret, redisPassword
+     * 优先级：系统环境变量 > .env 文件
+     */
+    private void resolvePlaceholders(GatewayConfig config) {
+        config.setJwtSecret(resolveValue(config.getJwtSecret()));
+        if (config.getRedisPassword() != null) {
+            config.setRedisPassword(resolveValue(config.getRedisPassword()));
+        }
+    }
+
+    /**
+     * 解析单个值：如果是 ${KEY} 格式，则从环境变量/.env 中获取
+     */
+    private String resolveValue(String value) {
+        if (value != null && value.startsWith("${") && value.endsWith("}")) {
+            String key = value.substring(2, value.length() - 1);
+            String resolved = DotenvUtil.get(key);
+            if (resolved == null) {
+                throw new IllegalStateException("缺少必要的环境变量: " + key);
+            }
+            return resolved;
+        }
+        return value;
     }
 }

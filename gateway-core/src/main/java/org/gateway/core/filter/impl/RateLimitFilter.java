@@ -33,7 +33,7 @@ public class RateLimitFilter extends AbstractGatewayFilter {
     private static final double BURST_MULTIPLIER = 1.0;
 
     public RateLimitFilter() {
-        super("rate-limit", FilterType.RATE_LIMIT, FilterPhase.PRE, 10);
+        super("rate-limit", FilterType.RATE_LIMIT, FilterPhase.PRE, 5);
     }
 
     @Override

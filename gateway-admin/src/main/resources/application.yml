@@ -1,0 +1,37 @@
+server:
+  port: 9090
+
+spring:
+  application:
+    name: gateway-admin
+  datasource:
+    url: jdbc:mysql://localhost:3306/gateway_admin?useUnicode=true&characterEncoding=utf-8&serverTimezone=Asia/Shanghai&allowPublicKeyRetrieval=true&useSSL=false
+    username: root
+    password: ${MYSQL_PASSWORD}
+    driver-class-name: com.mysql.cj.jdbc.Driver
+  data:
+    redis:
+      host: localhost
+      port: 6379
+      database: 0
+
+mybatis-plus:
+  configuration:
+    map-underscore-to-camel-case: true
+    log-impl: org.apache.ibatis.logging.stdout.StdOutImpl
+  global-config:
+    db-config:
+      logic-delete-field: deleted
+      logic-delete-value: 1
+      logic-not-delete-value: 0
+
+jwt:
+  secret: ${ADMIN_JWT_SECRET}
+  expiration: ${ADMIN_JWT_EXPIRATION:86400000}
+
+admin:
+  default-password: ${ADMIN_DEFAULT_PASSWORD:admin123}
+
+logging:
+  level:
+    org.gateway.admin: debug

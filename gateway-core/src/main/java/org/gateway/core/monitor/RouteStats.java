@@ -150,14 +150,14 @@ public class RouteStats {
         data.setRouteId(routeId);
         data.setRequestCount(totalReq);
         data.setErrorCount(totalErr);
-        data.setAvgQps((int) (totalReq / WINDOW));
-        data.setRecentQps((int) (recentReq / RECENT));
+        data.setAvgQps((int) Math.round((double) totalReq / WINDOW));
+        data.setRecentQps((int) Math.round((double) recentReq / RECENT));
         data.setErrorRate(totalReq > 0 ? (double) totalErr / totalReq * 100 : 0);
         data.setMaxRt(maxRt);
 
         if (histTotal > 0) {
-            data.setP50(percentile(rt, histTotal, 0.50));
-            data.setP99(percentile(rt, histTotal, 0.99));
+            data.setP50(Math.min(percentile(rt, histTotal, 0.50), maxRt));
+            data.setP99(Math.min(percentile(rt, histTotal, 0.99), maxRt));
         }
         data.setTimestamp(System.currentTimeMillis());
         return data;

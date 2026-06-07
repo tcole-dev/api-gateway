@@ -13,11 +13,13 @@ import org.gateway.common.utils.YamlUtil;
 import org.gateway.core.bean.BeanContainer;
 import org.gateway.core.bean.Component;
 import org.gateway.core.balance.BalanceLoader;
+import org.gateway.core.circuit.CircuitBreakerManager;
 import org.gateway.core.filter.FilterChain;
 import org.gateway.core.client.RedissonComponent;
 import org.redisson.api.RMap;
 import org.redisson.api.RTopic;
 import org.redisson.api.RedissonClient;
+import org.redisson.client.codec.StringCodec;
 
 import lombok.extern.slf4j.Slf4j;
 
@@ -44,7 +46,7 @@ public class RouteManager implements Component {
             // 先从本地加载路由，保证即使Redis拉取失败也有路由可用
             loadLocalRoutes();
             this.redissonClient = redissonComponent.getClient();
-            this.routeTopic = redissonClient.getTopic(ROUTE_UPDATE);
+            this.routeTopic = redissonClient.getTopic(ROUTE_UPDATE, StringCodec.INSTANCE);
             updateRoute(); // 启动时订阅路由更新，覆盖本地路由表
         }
     }
@@ -123,7 +125,7 @@ public class RouteManager implements Component {
 
     private void updateRouteFromRedis() {
         synchronized (this.routeMap) {
-            RMap<String, String> redisMap = redissonClient.getMap(ROUTE_LIST);
+            RMap<String, String> redisMap = redissonClient.getMap(ROUTE_LIST, StringCodec.INSTANCE);
             Map<String, String> data = redisMap.readAllMap();
             this.routeMap.clear();
 
@@ -133,8 +135,12 @@ public class RouteManager implements Component {
             }
 
             this.compiledRoutes = routeSort(this.routeMap);
-            BeanContainer.getBean(BalanceLoader.class).resetWeightState();
-            BeanContainer.getBean(FilterChain.class).clearRateLimiters();
+            BalanceLoader bl = BeanContainer.getBean(BalanceLoader.class);
+            if (bl != null) bl.resetWeightState();
+            FilterChain fc = BeanContainer.getBean(FilterChain.class);
+            if (fc != null) fc.clearRateLimiters();
+            CircuitBreakerManager cbm = BeanContainer.getBean(CircuitBreakerManager.class);
+            if (cbm != null) cbm.reconcile(this.routeMap);
             log.info("路由表已从Redis更新，当前路由数量：{}", this.compiledRoutes.size());
         }
     }
@@ -152,12 +158,21 @@ public class RouteManager implements Component {
         if (fc != null) {
             fc.clearRateLimiters();
         }
+        CircuitBreakerManager cbm = BeanContainer.getBean(CircuitBreakerManager.class);
+        if (cbm != null) cbm.reconcile(this.routeMap);
 
         log.info("本地路由已加载，当前路由数量：{}", this.compiledRoutes.size());
     }
 
 
     // ==================== 路由匹配 ====================
+
+    /**
+     * 获取当前路由表（供 BeanContainer 初始化熔断器使用）
+     */
+    public Map<String, RouteDefinition> getRouteMap() {
+        return this.routeMap;
+    }
     /**
      * @param path 请求路径，如 /api/user/123
      * @return 匹配到的路由定义，未匹配返回 null
