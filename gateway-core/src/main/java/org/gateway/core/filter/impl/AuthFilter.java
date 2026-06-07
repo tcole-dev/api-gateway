@@ -41,7 +41,7 @@ public class AuthFilter extends AbstractGatewayFilter {
     private final JwtUtil jwtUtil;
 
     public AuthFilter() {
-        super("auth-filter", FilterType.AUTH, FilterPhase.PRE, 5);
+        super("auth-filter", FilterType.AUTH, FilterPhase.PRE, 10);
         GatewayConfig config = BeanContainer.getBean(GatewayConfig.class);
         this.jwtUtil = new JwtUtil(config.getJwtSecret());
     }

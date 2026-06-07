@@ -5,6 +5,7 @@ import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.gateway.admin.entity.AdminUser;
 import org.gateway.admin.mapper.AdminUserMapper;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.boot.CommandLineRunner;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.stereotype.Component;
@@ -21,6 +22,9 @@ public class DataInitializer implements CommandLineRunner {
     private final AdminUserMapper userMapper;
     private final PasswordEncoder passwordEncoder;
 
+    @Value("${admin.default-password:admin123}")
+    private String defaultPassword;
+
     @Override
     public void run(String... args) {
         Long count = userMapper.selectCount(
@@ -29,9 +33,9 @@ public class DataInitializer implements CommandLineRunner {
         if (count == 0) {
             AdminUser user = new AdminUser();
             user.setUsername("admin");
-            user.setPassword(passwordEncoder.encode("admin123"));
+            user.setPassword(passwordEncoder.encode(defaultPassword));
             userMapper.insert(user);
-            log.info("已创建默认管理员: admin / admin123");
+            log.info("已创建默认管理员: admin（密码已加密存储）");
         }
     }
 }
