@@ -1,0 +1,78 @@
+version: '3.8'
+
+services:
+  # ========== MySQL ==========
+  mysql:
+    image: mysql:8.0
+    container_name: gateway-mysql
+    environment:
+      MYSQL_ROOT_PASSWORD: ${MYSQL_PASSWORD}
+      MYSQL_DATABASE: gateway_admin
+    ports:
+      - "3306:3306"
+    volumes:
+      - mysql-data:/var/lib/mysql
+      - ./sql/schema.sql:/docker-entrypoint-initdb.d/init.sql  # 首次启动自动建表
+    healthcheck:
+      test: ["CMD", "mysqladmin", "ping", "-h", "localhost"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+    networks:
+      - gateway-net
+
+  # ========== Redis ==========
+  redis:
+    image: redis:7-alpine
+    container_name: gateway-redis
+    ports:
+      - "6379:6379"
+    networks:
+      - gateway-net
+
+  # ========== Gateway Core ==========
+  gateway-core:
+    build:
+      context: .
+      dockerfile: gateway-core/Dockerfile
+    container_name: gateway-core
+    ports:
+      - "8080:8080"
+    environment:
+      - REDIS_ADDRESS=redis
+      - JWT_SECRET=${JWT_SECRET}
+    depends_on:
+      redis:
+        condition: service_started
+    networks:
+      - gateway-net
+
+  # ========== Gateway Admin ==========
+  gateway-admin:
+    build:
+      context: .
+      dockerfile: gateway-admin/Dockerfile
+    container_name: gateway-admin
+    ports:
+      - "9090:9090"
+    environment:
+      - MYSQL_HOST=mysql
+      - MYSQL_PASSWORD=${MYSQL_PASSWORD}
+      - REDIS_ADDRESS=redis
+      - ADMIN_JWT_SECRET=${ADMIN_JWT_SECRET}
+      - ADMIN_JWT_EXPIRATION=${ADMIN_JWT_EXPIRATION}
+      - ADMIN_DEFAULT_PASSWORD=${ADMIN_DEFAULT_PASSWORD}
+    depends_on:
+      mysql:
+        condition: service_healthy
+      redis:
+        condition: service_started
+    networks:
+      - gateway-net
+
+volumes:
+  mysql-data:
+
+networks:
+  gateway-net:
+    driver: bridge

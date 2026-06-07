@@ -1,0 +1,24 @@
+# Git
+.git
+.gitignore
+
+# IDE
+.idea
+*.iml
+.vscode
+
+# Build output
+target/
+build/
+
+# Environment
+.env
+
+# Docker
+docker-compose.yml
+**/Dockerfile
+
+# Other
+docs/
+.claude/
+*.md

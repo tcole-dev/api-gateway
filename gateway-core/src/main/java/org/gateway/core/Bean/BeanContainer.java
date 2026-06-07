@@ -118,27 +118,45 @@ public class BeanContainer {
     /**
      * 解析 GatewayConfig 中的 ${KEY} 占位符
      * <p>
-     * 支持的字段：jwtSecret, redisPassword
+     * 支持的字段：jwtSecret, redisAddress, redisPassword
      * 优先级：系统环境变量 > .env 文件
      */
     private void resolvePlaceholders(GatewayConfig config) {
         config.setJwtSecret(resolveValue(config.getJwtSecret()));
+        config.setRedisAddress(resolveValue(config.getRedisAddress()));
         if (config.getRedisPassword() != null) {
             config.setRedisPassword(resolveValue(config.getRedisPassword()));
         }
     }
 
     /**
-     * 解析单个值：如果是 ${KEY} 格式，则从环境变量/.env 中获取
+     * 解析单个值：支持 ${KEY} 和 ${KEY:default} 格式
+     * <p>
+     * 优先级：系统环境变量 > .env 文件 > 默认值
      */
     private String resolveValue(String value) {
         if (value != null && value.startsWith("${") && value.endsWith("}")) {
-            String key = value.substring(2, value.length() - 1);
-            String resolved = DotenvUtil.get(key);
-            if (resolved == null) {
-                throw new IllegalStateException("缺少必要的环境变量: " + key);
+            String inner = value.substring(2, value.length() - 1);
+            String key;
+            String defaultValue = null;
+
+            // 支持 ${KEY:default} 语法
+            int colonIndex = inner.indexOf(':');
+            if (colonIndex >= 0) {
+                key = inner.substring(0, colonIndex);
+                defaultValue = inner.substring(colonIndex + 1);
+            } else {
+                key = inner;
             }
-            return resolved;
+
+            String resolved = DotenvUtil.get(key);
+            if (resolved != null) {
+                return resolved;
+            }
+            if (defaultValue != null) {
+                return defaultValue;
+            }
+            throw new IllegalStateException("缺少必要的环境变量: " + key);
         }
         return value;
     }
