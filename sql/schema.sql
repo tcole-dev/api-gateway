@@ -53,9 +53,11 @@ CREATE TABLE `gateway_service_instance` (
     KEY `idx_route_id` (`route_id`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COMMENT='网关服务实例表';
 
--- -----------------------------------------------------------
 -- 初始化示例数据
--- -----------------------------------------------------------
+-- 默认管理员账号 admin / admin123 (BCrypt加密)
+INSERT INTO `admin_user` (`username`, `password`)
+VALUES ('admin', '$10$Rn5jr5gwWXW9B75m7SEi7e0iIqPXS1DQ1Hib4fbEN5vjta7d7bJsG');
+
 INSERT INTO `gateway_route` (`route_id`, `path`, `enabled`, `sort_order`, `limit_rate`, `auth_paths`, `circuit_breaker_limit`, `description`)
 VALUES
     ('user-service',  '/api/user/**',  1, 10, 100, NULL,          50, '用户服务路由'),

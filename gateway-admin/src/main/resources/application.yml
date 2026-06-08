@@ -29,9 +29,6 @@ jwt:
   secret: ${ADMIN_JWT_SECRET}
   expiration: ${ADMIN_JWT_EXPIRATION:86400000}
 
-admin:
-  default-password: ${ADMIN_DEFAULT_PASSWORD:admin123}
-
 logging:
   level:
     org.gateway.admin: debug

@@ -61,7 +61,6 @@ services:
       - REDIS_ADDRESS=redis
       - ADMIN_JWT_SECRET=${ADMIN_JWT_SECRET}
       - ADMIN_JWT_EXPIRATION=${ADMIN_JWT_EXPIRATION}
-      - ADMIN_DEFAULT_PASSWORD=${ADMIN_DEFAULT_PASSWORD}
     depends_on:
       mysql:
         condition: service_healthy
