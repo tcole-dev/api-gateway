@@ -2,19 +2,29 @@ package org.gateway.core.balance;
 
 import java.util.HashMap;
 import java.util.List;
+import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.atomic.AtomicInteger;
 
 import org.gateway.common.enums.LoadBalanceStrategy;
 import org.gateway.common.model.ServiceInstance;
 import org.gateway.core.bean.Component;
-import java.util.concurrent.atomic.AtomicInteger;
 
-public class BalanceLoader implements Component{
-    // 轮询计数使用的索引
-    private AtomicInteger index = new AtomicInteger(0);
-    // 负载均衡策略
-    private LoadBalanceStrategy balanceStrategy;
-    // 平滑加权轮询的权重状态（instanceId → 当前权重）
-    private final HashMap<String, Integer> weightState = new HashMap<>();
+/**
+ * 负载均衡器
+ * 支持轮询、随机、平滑加权轮询三种策略
+ * <p>
+ * 状态按路由维度隔离，避免不同路由的实例列表相互干扰
+ */
+public class BalanceLoader implements Component {
+
+    /** 负载均衡策略 */
+    private final LoadBalanceStrategy balanceStrategy;
+
+    /** 轮询索引（按路由隔离） */
+    private final ConcurrentHashMap<String, AtomicInteger> routeIndex = new ConcurrentHashMap<>();
+
+    /** 平滑加权轮询的权重状态（按路由隔离，instanceId → 当前权重） */
+    private final ConcurrentHashMap<String, HashMap<String, Integer>> routeWeightState = new ConcurrentHashMap<>();
 
     public BalanceLoader(LoadBalanceStrategy balanceStrategy) {
         this.balanceStrategy = balanceStrategy;
@@ -40,23 +50,21 @@ public class BalanceLoader implements Component{
             return null;
         }
 
-        switch (balanceStrategy) {
-            case ROUND_ROBIN:
-                return roundRobin(healthy);
-            case RANDOM:
-                return random(healthy);
-            case WEIGHT_ROUND_ROBIN:
-                return weightRoundRobin(healthy);
-            default:
-                return roundRobin(healthy);
-        }
-    }
+        String routeId = healthy.get(0).getServiceId();
 
+        return switch (balanceStrategy) {
+            case ROUND_ROBIN -> roundRobin(routeId, healthy);
+            case RANDOM -> random(healthy);
+            case WEIGHT_ROUND_ROBIN -> weightRoundRobin(routeId, healthy);
+            default -> roundRobin(routeId, healthy);
+        };
+    }
 
     /**
      * 轮询
      */
-    private ServiceInstance roundRobin(List<ServiceInstance> instances) {
+    private ServiceInstance roundRobin(String routeId, List<ServiceInstance> instances) {
+        AtomicInteger index = routeIndex.computeIfAbsent(routeId, k -> new AtomicInteger(0));
         return instances.get((index.getAndIncrement() & 0x7FFFFFFF) % instances.size());
     }
 
@@ -67,11 +75,15 @@ public class BalanceLoader implements Component{
         return instances.get((int) (Math.random() * instances.size()));
     }
 
-
     /**
      * 平滑加权轮询
+     * <p>
+     * 算法：各节点加自身权重 → 选最大值 → 减去总权重
+     * 保证请求按权重比例均匀分布，不会连续打同一节点
      */
-    private ServiceInstance weightRoundRobin(List<ServiceInstance> instances) {
+    private ServiceInstance weightRoundRobin(String routeId, List<ServiceInstance> instances) {
+        HashMap<String, Integer> weightState = routeWeightState.computeIfAbsent(routeId, k -> new HashMap<>());
+
         int ansIdx = -1;
         int maxWeight = Integer.MIN_VALUE;
         int totalWeight = 0;
@@ -79,17 +91,13 @@ public class BalanceLoader implements Component{
         synchronized (weightState) {
             for (int i = 0; i < instances.size(); i++) {
                 ServiceInstance instance = instances.get(i);
-                // 1. 当前权重增加自身权重
                 int cw = weightState.merge(instance.getInstanceId(), instance.getWeight(), Integer::sum);
-                // 2. 累加总权重
                 totalWeight += instance.getWeight();
-                // 3. 选择当前权重最大的实例
                 if (cw > maxWeight) {
                     ansIdx = i;
                     maxWeight = cw;
                 }
             }
-            // 4. 选中的实例当前权重减去总权重
             ServiceInstance ans = instances.get(ansIdx);
             weightState.merge(ans.getInstanceId(), -totalWeight, Integer::sum);
             return ans;
@@ -97,12 +105,15 @@ public class BalanceLoader implements Component{
     }
 
     /**
-     * 路由更新时重置权重状态，避免旧实例残留脏数据
+     * 路由更新时重置所有状态，避免旧实例残留脏数据
      */
     public void resetWeightState() {
-        synchronized (weightState) {
-            weightState.clear();
-        }
+        routeWeightState.values().forEach(map -> {
+            synchronized (map) {
+                map.clear();
+            }
+        });
+        routeWeightState.clear();
+        routeIndex.clear();
     }
-
 }
