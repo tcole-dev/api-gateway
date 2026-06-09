@@ -5,6 +5,7 @@ import org.gateway.core.bean.BeanContainer;
 import org.gateway.core.codec.GatewayRequestCoder;
 import org.gateway.core.codec.GatewayResponseWriter;
 import org.gateway.core.handler.ExceptionCatchHandler;
+import org.gateway.core.handler.HealthCheckHandler;
 import org.gateway.core.handler.NettyHttpServerHandler;
 import org.gateway.core.proxy.TrustedProxyResolver;
 
@@ -47,6 +48,8 @@ public class GatewayInitializer extends ChannelInitializer<SocketChannel> {
         // 自定义请求解码器：FullHttpRequest → GatewayRequest
         socketChannel.pipeline().addLast("gateway-request-coder",
                 new GatewayRequestCoder(BeanContainer.getBean(TrustedProxyResolver.class)));
+        // 健康检查：拦截 /health 请求，直接返回
+        socketChannel.pipeline().addLast("health-check", new HealthCheckHandler());
         // 主业务 Handler：路由匹配 + 负载均衡 + 请求转发
         socketChannel.pipeline().addLast("gateway-handler", new NettyHttpServerHandler());
         // 捕获所有未处理入站异常，返回规范错误响应
