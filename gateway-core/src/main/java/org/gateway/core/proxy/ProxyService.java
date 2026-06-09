@@ -1,11 +1,17 @@
 package org.gateway.core.proxy;
 
+import java.net.ConnectException;
 import java.net.URLEncoder;
 import java.nio.charset.StandardCharsets;
+import java.util.HashSet;
+import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.StringJoiner;
 import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.TimeoutException;
 
+import org.gateway.common.enums.HttpMethodEnum;
 import org.gateway.common.exception.GatewayBusinessException;
 import org.gateway.common.exception.RouteNotFoundException;
 import org.gateway.common.exception.ServiceUnavailableException;
@@ -18,13 +24,11 @@ import org.gateway.core.bean.Component;
 import org.gateway.core.balance.BalanceLoader;
 import org.gateway.core.client.HttpClient;
 
-import lombok.extern.slf4j.Slf4j;
-
 /**
  * 代理服务
  * 封装完整的代理转发流程：路由匹配 → 负载均衡 → 请求转发
+ * 支持失败重试：自动切换实例，直到成功或所有实例尝试完毕
  */
-@Slf4j
 public class ProxyService implements Component {
 
     private final BalanceLoader balanceLoader;
@@ -36,55 +40,94 @@ public class ProxyService implements Component {
     }
 
     /**
-     * 执行代理转发（完整流程）
-     * 从请求上下文获取路由信息 → 负载均衡 → 记录上下文 → 转发请求
+     * 执行代理转发（带重试）
+     * <p>
+     * 重试策略：
+     * - 只对幂等请求（GET/HEAD）重试，避免 POST/PUT 产生副作用
+     * - 失败时切换实例，不重复选择同一个
+     * - 所有实例尝试完毕后抛出异常
      *
-     * @param request 请求（已包含路由信息）
+     * @param request 请求（已包含路由信息，由 FilterChain 提前匹配）
      * @return 异步后端响应
      */
     public CompletableFuture<GatewayResponse> execute(GatewayRequest request) {
-        // 1. 从请求上下文获取路由信息（FilterChain已提前匹配）
+        // 从请求上下文获取路由信息（FilterChain 已提前匹配并写入）
         RouteDefinition route = request.getAttribute("route");
         if (route == null) {
             return CompletableFuture.failedFuture(new RouteNotFoundException(request.getPath()));
         }
 
-        // 2. 负载均衡选择实例
-        ServiceInstance instance = balanceLoader.select(route.getServiceInstances());
+        List<ServiceInstance> instances = route.getServiceInstances();
+        if (instances == null || instances.isEmpty()) {
+            return CompletableFuture.failedFuture(new ServiceUnavailableException(route.getRouteId()));
+        }
+
+        // 只对幂等方法重试，POST/PUT 等非幂等方法不重试
+        HttpMethodEnum method = request.getMethod();
+        boolean retryable = method == HttpMethodEnum.GET || method == HttpMethodEnum.HEAD;
+
+        return doRetry(request, route, instances, new HashSet<>(), retryable);
+    }
+
+    /**
+     * 递归重试转发
+     * <p>
+     * 通过 tried 集合记录已尝试实例，避免重复选择
+     * 递归终止条件：成功响应 / 所有实例尝试完毕 / 非可重试异常
+     */
+    private CompletableFuture<GatewayResponse> doRetry(
+            GatewayRequest request, 
+            RouteDefinition route,
+            List<ServiceInstance> instances, 
+            Set<String> tried, 
+            boolean retryable) {
+
+        // 过滤已尝试实例，选择下一个
+        List<ServiceInstance> candidates = instances.stream()
+                .filter(i -> !tried.contains(i.getInstanceId()))
+                .toList();
+
+        ServiceInstance instance = balanceLoader.select(candidates);
         if (instance == null) {
             return CompletableFuture.failedFuture(new ServiceUnavailableException(route.getRouteId()));
         }
 
-        // 3. 记录实例信息到请求上下文（供日志过滤器使用）
+        tried.add(instance.getInstanceId());
+
+        // 记录实例信息到请求上下文（供 LogFilter、MetricFilter 使用）
         request.setAttribute("instance", instance.getHost() + ":" + instance.getPort());
-        String forward = instance.getScheme() + "://" + instance.getHost() + ":" + instance.getPort() + request.getPath();
-        request.setAttribute("forward", forward);
 
-        // 4. 添加代理头
-        String realClientIp = request.getRemoteAddress();
-        // X-Forwarded-For：追加 TCP 源地址，保留代理链
-        String tcpRemote = request.getAttribute("tcpRemoteAddress");
-        String xff = request.getHeaders().get("X-Forwarded-For");
-        String newXff = (xff != null) ? xff + ", " + tcpRemote : tcpRemote;
-        request.getHeaders().put("X-Forwarded-For", newXff);
-        // X-Real-Ip：TrustedProxyResolver 解析后的真实客户端 IP
-        request.getHeaders().put("X-Real-Ip", realClientIp);
-
-        // 5. 构建目标 URL 并转发
         String toUrl = buildTargetUrl(instance, request);
 
         return httpClient.forwardRequest(request, toUrl)
                 .exceptionally(ex -> {
-                    if (ex.getCause() instanceof GatewayBusinessException) {
-                        throw (GatewayBusinessException) ex.getCause();
+                    Throwable cause = ex.getCause() != null ? ex.getCause() : ex;
+
+                    // 可重试异常 + 还有未尝试实例 → 递归重试
+                    if (retryable && isRetryable(cause) && tried.size() < instances.size()) {
+                        return doRetry(request, route, instances, tried, retryable).join();
                     }
-                    throw new GatewayBusinessException(502,
-                            "Bad Gateway: " + ex.getMessage(), ex);
+
+                    // 不可重试，抛出异常
+                    if (cause instanceof GatewayBusinessException) {
+                        throw (GatewayBusinessException) cause;
+                    }
+                    throw new GatewayBusinessException(502, "Bad Gateway: " + cause.getMessage(), cause);
                 });
     }
 
     /**
-     * 构建目标 URL
+     * 判断是否为可重试异常
+     * 连接异常、超时异常通常是暂时性故障，切换实例可能恢复
+     */
+    private boolean isRetryable(Throwable ex) {
+        return ex instanceof ConnectException
+                || ex instanceof TimeoutException
+                || ex instanceof java.io.IOException;
+    }
+
+    /**
+     * 构建目标 URL（scheme://host:port/path?query）
      */
     private String buildTargetUrl(ServiceInstance instance, GatewayRequest request) {
         StringBuilder sb = new StringBuilder();
