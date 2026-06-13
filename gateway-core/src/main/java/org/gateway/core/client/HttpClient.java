@@ -1,6 +1,7 @@
 package org.gateway.core.client;
 
 import java.util.Map;
+import java.util.StringJoiner;
 import java.util.concurrent.CompletableFuture;
 
 import org.asynchttpclient.AsyncHttpClient;
@@ -47,11 +48,37 @@ public class HttpClient implements Component {
     public CompletableFuture<GatewayResponse> forwardRequest(GatewayRequest request, String toUrl) {
         BoundRequestBuilder builder = client.prepare(request.getMethod().name(), toUrl);
 
-        // Header
+        // Header：先透传原始头，再覆盖代理相关头
         if (request.getHeaders() != null) {
-            request.getHeaders()
-                    .forEach(builder::addHeader);
+            request.getHeaders().forEach((key, value) -> {
+                // 跳过原始 X-Forwarded-For / X-Real-IP，后续单独覆盖
+                if ("X-Forwarded-For".equalsIgnoreCase(key) || "X-Real-IP".equalsIgnoreCase(key)) {
+                    return;
+                }
+                builder.addHeader(key, value);
+            });
         }
+
+        // 覆盖 X-Real-IP：真实客户端 IP
+        String realIp = request.getRemoteAddress();
+        if (realIp != null) {
+            builder.addHeader("X-Real-IP", realIp);
+        }
+
+        // 覆盖 X-Forwarded-For：追加 TCP 源地址和网关 IP
+        String tcpRemote = request.getAttribute("tcpRemoteAddress");
+        String gatewayIp = request.getAttribute("gatewayIp");
+        StringJoiner xffJoiner = new StringJoiner(", ");
+        if (realIp != null) {
+            xffJoiner.add(realIp);
+        }
+        if (tcpRemote != null && !tcpRemote.equals(realIp)) {
+            xffJoiner.add(tcpRemote);
+        }
+        if (gatewayIp != null) {
+            xffJoiner.add(gatewayIp);
+        }
+        builder.addHeader("X-Forwarded-For", xffJoiner.toString());
 
         // QueryParam
         if (request.getQueryParams() != null) {
