@@ -3,6 +3,7 @@ package org.gateway.core.filter.impl;
 import java.util.Map;
 import java.util.concurrent.ConcurrentHashMap;
 
+import org.gateway.common.config.GatewayConfig;
 import org.gateway.common.enums.FilterPhase;
 import org.gateway.common.enums.FilterType;
 import org.gateway.common.exception.RateLimitExceededException;
@@ -34,12 +35,16 @@ public class RateLimitFilter extends AbstractGatewayFilter {
     /** 本地限流器映射（routeId -> TokenBucketRateLimiter），降级方案 */
     private final Map<String, TokenBucketRateLimiter> localLimiters = new ConcurrentHashMap<>();
 
+    /** 是否启用分布式限流 */
+    private final boolean distributed;
+
     /** 突发流量倍数（capacity = rate * burstMultiplier） */
     private static final double BURST_MULTIPLIER = 1.0;
 
-    public RateLimitFilter(RedissonComponent redissonComponent) {
+    public RateLimitFilter(RedissonComponent redissonComponent, GatewayConfig config) {
         super("rate-limit", FilterType.RATE_LIMIT, FilterPhase.PRE, 10);
         this.redisLimiter = new RedisTokenBucketRateLimiter(redissonComponent);
+        this.distributed = Boolean.TRUE.equals(config.getDistributedRateLimit());
     }
 
     @Override
@@ -54,12 +59,16 @@ public class RateLimitFilter extends AbstractGatewayFilter {
 
         long capacity = Math.max(1, (long) (limit * BURST_MULTIPLIER));
 
-        // 优先使用分布式限流，失败时降级到本地限流
+        // 根据配置选择限流策略，分布式模式下 Redis 不可用时降级到本地
         boolean allowed;
-        try {
-            allowed = redisLimiter.tryAcquire(routeId, capacity, limit);
-        } catch (RedisTokenBucketRateLimiter.RedisUnavailableException e) {
-            log.warn("[{}] Redis限流降级: routeId={}, reason={}", request.getRequestId(), routeId, e.getMessage());
+        if (distributed) {
+            try {
+                allowed = redisLimiter.tryAcquire(routeId, capacity, limit);
+            } catch (RedisTokenBucketRateLimiter.RedisUnavailableException e) {
+                log.warn("[{}] Redis限流降级: routeId={}, reason={}", request.getRequestId(), routeId, e.getMessage());
+                allowed = tryLocalAcquire(routeId, limit);
+            }
+        } else {
             allowed = tryLocalAcquire(routeId, limit);
         }
 

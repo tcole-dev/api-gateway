@@ -22,4 +22,7 @@ public class GatewayConfig {
     private String localRoute;
 
     private List<String> trustedProxies;
+
+    // 是否启用分布式限流（true=Redis令牌桶，false=单机令牌桶），默认true
+    private Boolean distributedRateLimit;
 }

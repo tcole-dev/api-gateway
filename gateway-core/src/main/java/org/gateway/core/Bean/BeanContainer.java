@@ -102,7 +102,7 @@ public class BeanContainer {
         // 9. 注册 FilterChain + ErrorFilter + RateLimitFilter + AuthFilter
         FilterChain filterChain = new FilterChain(routeManager, proxyService, circuitBreakerManager);
         filterChain.addFilter(new ErrorFilter());
-        filterChain.addFilter(new RateLimitFilter(redissonComponent));
+        filterChain.addFilter(new RateLimitFilter(redissonComponent, gatewayConfig));
         filterChain.addFilter(new AuthFilter());
         beanMap.put(FilterChain.class, filterChain);
 
