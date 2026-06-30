@@ -118,14 +118,17 @@ public class BeanContainer {
     /**
      * 解析 GatewayConfig 中的 ${KEY} 占位符
      * <p>
-     * 支持的字段：jwtSecret, redisAddress, redisPassword
-     * 优先级：系统环境变量 > .env 文件
+     * 支持的字段：jwtSecret, redisAddress, redisPassword, sslKeyStorePassword
+     * 优先级：系统环境变量 > .env 文件 > YAML 默认值
      */
     private void resolvePlaceholders(GatewayConfig config) {
         config.setJwtSecret(resolveValue(config.getJwtSecret()));
         config.setRedisAddress(resolveValue(config.getRedisAddress()));
         if (config.getRedisPassword() != null) {
             config.setRedisPassword(resolveValue(config.getRedisPassword()));
+        }
+        if (config.getSslKeyStorePassword() != null) {
+            config.setSslKeyStorePassword(resolveValue(config.getSslKeyStorePassword()));
         }
     }
 
@@ -156,7 +159,8 @@ public class BeanContainer {
             if (defaultValue != null) {
                 return defaultValue;
             }
-            throw new IllegalStateException("缺少必要的环境变量: " + key);
+            // 环境变量未设置且无默认值，返回 null 而非抛异常
+            return null;
         }
         return value;
     }

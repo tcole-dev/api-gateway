@@ -15,11 +15,22 @@ import io.netty.handler.codec.http.HttpObjectAggregator;
 import io.netty.handler.codec.http.HttpServerCodec;
 import io.netty.handler.logging.LogLevel;
 import io.netty.handler.logging.LoggingHandler;
+import io.netty.handler.ssl.SslContext;
 import io.netty.handler.timeout.IdleStateHandler;
 import io.netty.handler.timeout.ReadTimeoutHandler;
 import io.netty.handler.timeout.WriteTimeoutHandler;
 
 public class GatewayInitializer extends ChannelInitializer<SocketChannel> {
+
+    private final SslContext sslContext;
+
+    /**
+     * @param sslContext SSL 上下文，null 表示不启用 TLS
+     */
+    public GatewayInitializer(SslContext sslContext) {
+        this.sslContext = sslContext;
+    }
+
     @Override
     protected void initChannel(SocketChannel socketChannel) throws Exception {
         /*
@@ -28,7 +39,13 @@ public class GatewayInitializer extends ChannelInitializer<SocketChannel> {
          * - 出站方向：从后往前执行
          * - WriteTimeoutHandler 是出站处理器，需要在 GatewayResponseWriter 之后声明
          * - ExceptionCatchHandler 是入站处理器，捕获所有上游入站异常
+         * - SslHandler 必须在所有 HTTP 编解码之前（pipeline 第一位）
          */
+
+        // ===== TLS 层（入站，最先处理） =====
+        if (sslContext != null) {
+            socketChannel.pipeline().addFirst("ssl-handler", sslContext.newHandler(socketChannel.alloc()));
+        }
 
         // ===== 超时检测层（入站） =====
         // 空闲连接检测：60s 无读操作则触发 IdleStateEvent

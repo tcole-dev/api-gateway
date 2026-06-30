@@ -60,7 +60,6 @@ services:
       - MYSQL_PASSWORD=${MYSQL_PASSWORD}
       - REDIS_ADDRESS=redis
       - ADMIN_JWT_SECRET=${ADMIN_JWT_SECRET}
-      - ADMIN_JWT_EXPIRATION=${ADMIN_JWT_EXPIRATION}
     depends_on:
       mysql:
         condition: service_healthy

@@ -27,7 +27,7 @@ mybatis-plus:
 
 jwt:
   secret: ${ADMIN_JWT_SECRET}
-  expiration: ${ADMIN_JWT_EXPIRATION:86400000}
+  expiration: 86400000
 
 logging:
   level:

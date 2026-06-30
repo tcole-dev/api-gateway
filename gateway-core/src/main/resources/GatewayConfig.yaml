@@ -7,6 +7,14 @@ localRoute: "testRoute.yaml"
 distributedRateLimit: true
 jwtSecret: "${JWT_SECRET}"
 
+# 启用后仅监听 HTTPS 端口，HTTP 不可用
+# 证书格式：PKCS12 (.p12 / .pfx)，路径必须为绝对路径
+ssl:
+  enabled: false
+  port: 80
+  keyStorePath: "/path/to/keystore.p12"
+  keyStorePassword: "${SSL_KEY_STORE_PASSWORD:}"
+
 # 可信代理白名单（CIDR格式）
 # 右向左解析 X-Forwarded-For 时跳过这些IP
 trustedProxies:
