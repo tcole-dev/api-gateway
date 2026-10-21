@@ -29,6 +29,15 @@ jwt:
   secret: ${ADMIN_JWT_SECRET}
   expiration: 86400000
 
+# Nacos 注册中心（服务发现页展示 + 路由绑定校验）
+nacos:
+  serverAddr: ${NACOS_ADDR:127.0.0.1:8848}
+  namespace: ${NACOS_NAMESPACE:}
+  group: ${NACOS_GROUP:HMDP}
+  # Nacos 开启鉴权时填写
+  username: ${NACOS_USERNAME:}
+  password: ${NACOS_PASSWORD:}
+
 logging:
   level:
     org.gateway.admin: debug

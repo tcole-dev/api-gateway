@@ -109,6 +109,8 @@ public class RouteService {
         route.setCircuitBreakerLimit(dto.getCircuitBreakerLimit());
         route.setDescription(dto.getDescription());
         route.setAuthPaths(dto.getAuthPaths() != null ? JSON.toJSONString(dto.getAuthPaths()) : null);
+        route.setAuthMode(dto.getAuthMode() == null || dto.getAuthMode().isBlank() ? "PASS_THROUGH" : dto.getAuthMode());
+        route.setDiscoveryServiceId(dto.getDiscoveryServiceId());
 
         routeMapper.updateById(route);
         return toVO(route);
@@ -164,6 +166,8 @@ public class RouteService {
         route.setCircuitBreakerLimit(dto.getCircuitBreakerLimit());
         route.setDescription(dto.getDescription());
         route.setAuthPaths(dto.getAuthPaths() != null ? JSON.toJSONString(dto.getAuthPaths()) : null);
+        route.setAuthMode(dto.getAuthMode() == null || dto.getAuthMode().isBlank() ? "PASS_THROUGH" : dto.getAuthMode());
+        route.setDiscoveryServiceId(dto.getDiscoveryServiceId());
         return route;
     }
 

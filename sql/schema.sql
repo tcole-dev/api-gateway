@@ -28,6 +28,8 @@ CREATE TABLE `gateway_route` (
     `limit_rate`            INT             NOT NULL DEFAULT 0       COMMENT '限流阈值(每秒请求数)，0表示不限流',
     `auth_paths`            VARCHAR(512)    DEFAULT NULL             COMMENT '认证路径列表(JSON数组)，null不认证，["*"]全认证',
     `circuit_breaker_limit` INT             NOT NULL DEFAULT 50      COMMENT '熔断阈值(错误率百分比)',
+    `discovery_service_id`  VARCHAR(64)     DEFAULT NULL             COMMENT '服务发现绑定的Nacos服务名，非空时实例由Nacos提供',
+    `auth_mode`             VARCHAR(16)     NOT NULL DEFAULT 'PASS_THROUGH' COMMENT '认证模式：PASS_THROUGH透传JWT / INLINE网关解析注入',
     `description`           VARCHAR(255)    DEFAULT NULL             COMMENT '路由描述',
     `create_time`           DATETIME        NOT NULL DEFAULT CURRENT_TIMESTAMP COMMENT '创建时间',
     `update_time`           DATETIME        NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP COMMENT '更新时间',

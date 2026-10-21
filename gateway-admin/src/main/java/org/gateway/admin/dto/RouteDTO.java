@@ -28,6 +28,12 @@ public class RouteDTO {
     /** 认证路径列表，null不认证，["*"]全认证 */
     private List<String> authPaths;
 
+    /** 认证模式：PASS_THROUGH（默认，透传JWT）/ INLINE（网关解析注入用户信息头） */
+    private String authMode;
+
+    /** 服务发现绑定的注册中心服务名，非空时实例由 Nacos 提供（静态实例作为兜底） */
+    private String discoveryServiceId;
+
     private Integer circuitBreakerLimit = 50;
 
     private String description;

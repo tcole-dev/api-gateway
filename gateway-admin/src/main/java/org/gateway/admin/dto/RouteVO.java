@@ -19,6 +19,10 @@ public class RouteVO {
     private Integer limitRate;
     private List<String> authPaths;
     private Integer circuitBreakerLimit;
+    /** 认证模式：PASS_THROUGH / INLINE */
+    private String authMode;
+    /** 服务发现绑定的注册中心服务名，非空时实例由 Nacos 提供 */
+    private String discoveryServiceId;
     private String description;
     private List<InstanceVO> instances;
     private LocalDateTime createTime;

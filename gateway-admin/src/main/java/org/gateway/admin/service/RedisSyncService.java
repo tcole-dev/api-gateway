@@ -89,6 +89,16 @@ public class RedisSyncService {
             def.put("authPaths", JSON.parseArray(route.getAuthPaths(), String.class));
         }
 
+        // 认证模式（core 缺省 PASS_THROUGH，仅 INLINE 需显式下发）
+        if (route.getAuthMode() != null && !route.getAuthMode().isBlank()) {
+            def.put("authMode", route.getAuthMode());
+        }
+
+        // 服务发现绑定：core 侧该路由实例由 Nacos 快照提供，静态实例仅作兜底
+        if (route.getDiscoveryServiceId() != null && !route.getDiscoveryServiceId().isBlank()) {
+            def.put("discoveryServiceId", route.getDiscoveryServiceId());
+        }
+
         // serviceInstances
         List<Map<String, Object>> instList = new ArrayList<>();
         if (instances != null) {
