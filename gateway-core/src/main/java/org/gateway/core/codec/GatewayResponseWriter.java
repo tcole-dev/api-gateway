@@ -38,12 +38,30 @@ public class GatewayResponseWriter extends ChannelOutboundHandlerAdapter {
 
         if (msg.getHeaders() != null) {
             for (Map.Entry<String, String> entry : msg.getHeaders().entrySet()) {
+                // 跳过头字段由网关重新生成：上游若回 chunked 而这里写 Content-Length，
+                // 两者并存会造成帧格式非法（严格客户端直接报错）
+                if (isSkipHeader(entry.getKey())) {
+                    continue;
+                }
                 response.headers().set(entry.getKey(), entry.getValue());
             }
         }
 
         response.headers().setInt(HttpHeaderNames.CONTENT_LENGTH, response.content().readableBytes());
         return response;
+    }
+
+    /** 逐跳 / 定界相关头，不能从上游透传 */
+    private static boolean isSkipHeader(String name) {
+        if (name == null) {
+            return true;
+        }
+        return switch (name.toLowerCase()) {
+            case "transfer-encoding", "content-length", "connection",
+                 "keep-alive", "proxy-authenticate", "proxy-authorization",
+                 "te", "trailer", "upgrade" -> true;
+            default -> false;
+        };
     }
 
     /**
