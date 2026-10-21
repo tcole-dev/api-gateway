@@ -77,4 +77,17 @@ class YamlUtilTest {
         assertNotNull(routes);
         assertTrue(routes.isEmpty());
     }
+
+    @Test
+    void loadRouteMapWithMissingFileReturnsEmptyMap() {
+        // 可选配置文件缺失时降级为空路由，不能阻断启动
+        Map<String, RouteDefinition> routes = YamlUtil.loadRouteMap("nonexistent.yaml");
+        assertNotNull(routes);
+        assertTrue(routes.isEmpty());
+    }
+
+    @Test
+    void loadAsOrNullWithMissingFileReturnsNull() {
+        assertNull(YamlUtil.loadAsOrNull("nonexistent.yaml", RouteConfig.class));
+    }
 }

@@ -118,17 +118,33 @@ public class BeanContainer {
     /**
      * 解析 GatewayConfig 中的 ${KEY} 占位符
      * <p>
-     * 支持的字段：jwtSecret, redisAddress, redisPassword, sslKeyStorePassword
+     * 支持的字段：nettyPort(仅 GATEWAY_PORT 覆盖), jwtSecret, redisAddress,
+     * redisPassword, ssl.*, nacos.*
      * 优先级：系统环境变量 > .env 文件 > YAML 默认值
      */
     private void resolvePlaceholders(GatewayConfig config) {
+        // 监听端口允许通过 GATEWAY_PORT 覆盖（容器编排/多实例联调时使用）
+        config.setNettyPort(DotenvUtil.getInt("GATEWAY_PORT", config.getNettyPort()));
         config.setJwtSecret(resolveValue(config.getJwtSecret()));
         config.setRedisAddress(resolveValue(config.getRedisAddress()));
         if (config.getRedisPassword() != null) {
             config.setRedisPassword(resolveValue(config.getRedisPassword()));
         }
-        if (config.getSslKeyStorePassword() != null) {
-            config.setSslKeyStorePassword(resolveValue(config.getSslKeyStorePassword()));
+
+        if (config.getSsl() != null) {
+            GatewayConfig.SslConfig ssl = config.getSsl();
+            ssl.setKeyStorePath(resolveValue(ssl.getKeyStorePath()));
+            ssl.setKeyStorePassword(resolveValue(ssl.getKeyStorePassword()));
+        }
+
+        if (config.getNacos() != null) {
+            GatewayConfig.NacosConfig nacos = config.getNacos();
+            nacos.setServerAddr(resolveValue(nacos.getServerAddr()));
+            nacos.setNamespace(resolveValue(nacos.getNamespace()));
+            nacos.setGroup(resolveValue(nacos.getGroup()));
+            nacos.setUsername(resolveValue(nacos.getUsername()));
+            nacos.setPassword(resolveValue(nacos.getPassword()));
+            nacos.setDefaultScheme(resolveValue(nacos.getDefaultScheme()));
         }
     }
 

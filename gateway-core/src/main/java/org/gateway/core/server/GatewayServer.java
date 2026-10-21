@@ -116,14 +116,15 @@ public class GatewayServer {
         GatewayConfig config = BeanContainer.getBean(GatewayConfig.class);
 
         // 根据 SSL 配置决定监听端口和协议
-        boolean sslEnabled = Boolean.TRUE.equals(config.getSslEnabled());
+        GatewayConfig.SslConfig ssl = config.getSsl() != null ? config.getSsl() : new GatewayConfig.SslConfig();
+        boolean sslEnabled = Boolean.TRUE.equals(ssl.getEnabled());
         int port;
         SslContext sslContext = null;
 
         if (sslEnabled) {
-            port = config.getSslPort() != null ? config.getSslPort() : 8443;
+            port = ssl.getPort() != null ? ssl.getPort() : 8443;
             try {
-                sslContext = buildSslContext(config.getSslKeyStorePath(), config.getSslKeyStorePassword());
+                sslContext = buildSslContext(ssl.getKeyStorePath(), ssl.getKeyStorePassword());
             } catch (Exception e) {
                 log.error("SSL 初始化失败: {}", e.getMessage());
                 throw new IllegalStateException("SSL 初始化失败", e);

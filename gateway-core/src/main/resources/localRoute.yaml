@@ -1,0 +1,7 @@
+# ==================== 本地路由配置 ====================
+# 路由来源优先级（高 → 低）：
+#   1. Redis 中由 Admin 发布的路由（ROUTE:LIST）
+#   2. 本文件（localRoute.yaml）中的本地路由
+#   3. GatewayConfig.yaml 中 nacos.fallbackRoutes 兜底路由
+# 正常情况下由 Admin 配置并发布，无需修改本文件；配置示例见 localRoute.yaml.example
+routes: []

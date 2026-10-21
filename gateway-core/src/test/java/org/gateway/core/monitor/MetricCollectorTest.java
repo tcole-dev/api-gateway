@@ -41,9 +41,9 @@ class MetricCollectorTest {
         assertEquals(1, data.getRequestCount());
         assertEquals(0, data.getErrorCount());
         assertEquals(0, data.getErrorRate());
-        // 单请求时插值退化为桶上界，与旧行为一致
-        assertEquals(64, data.getP50());
-        assertEquals(64, data.getP99());
+        // 单请求落在 [32,64) 桶，桶上界估算 64 会被实测最大值截断为 50
+        assertEquals(50, data.getP50());
+        assertEquals(50, data.getP99());
         assertEquals(50, data.getMaxRt()); // 精确值
     }
 
@@ -89,7 +89,8 @@ class MetricCollectorTest {
 
         // P99: 目标=99, 累计 b0=10,b1=30,b2=60,b3=100≥99
         // lower=4, upper=8, fraction=(99-60)/40=0.975 → 4+0.975*4=7
-        assertEquals(7, data.getP99(), "P99 插值应为 7ms");
+        // 估算值 7ms 超过实测最大值 4ms，按实测最大值截断
+        assertEquals(4, data.getP99(), "P99 估算值不应超过实测最大 RT");
 
         assertEquals(4, data.getMaxRt()); // 记录的最大 RT 值
     }
@@ -104,7 +105,8 @@ class MetricCollectorTest {
         // P50: ceil(2*0.50)=1, 累计桶[8-16)=1≥1, lower=8 upper=16 fraction=1.0 → 16
         assertEquals(16, data.getP50());
         // P99: ceil(2*0.99)=2, 累计桶[8-16)=1<2, 桶[16-32)=2≥2, lower=16 upper=32 fraction=1.0 → 32
-        assertEquals(32, data.getP99());
+        // 估算值 32ms 超过实测最大值 20ms，按实测最大值截断
+        assertEquals(20, data.getP99());
         assertEquals(20, data.getMaxRt()); // 精确值，不是桶上界 32
     }
 
