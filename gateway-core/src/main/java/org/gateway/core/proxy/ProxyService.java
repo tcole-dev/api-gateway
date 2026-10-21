@@ -1,13 +1,10 @@
 package org.gateway.core.proxy;
 
 import java.net.ConnectException;
-import java.net.URLEncoder;
-import java.nio.charset.StandardCharsets;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
-import java.util.StringJoiner;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.TimeoutException;
 
@@ -138,17 +135,8 @@ public class ProxyService implements Component {
           .append(instance.getPort())
           .append(request.getPath());
 
-        var params = request.getQueryParams();
-        if (params != null && !params.isEmpty()) {
-            StringJoiner queryJoiner = new StringJoiner("&");
-            for (Map.Entry<String, String> entry : params.entrySet()) {
-                String key = URLEncoder.encode(entry.getKey(), StandardCharsets.UTF_8);
-                String value = URLEncoder.encode(entry.getValue(), StandardCharsets.UTF_8);
-                queryJoiner.add(key + "=" + value);
-            }
-            sb.append("?").append(queryJoiner);
-        }
-
+        // 查询参数统一由 HttpClient 通过 AHC addQueryParam 追加（含流式分支），此处只拼路径，
+        // 避免参数被编码两次/重复拼接
         return sb.toString();
     }
 }

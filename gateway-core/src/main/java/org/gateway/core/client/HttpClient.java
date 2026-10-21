@@ -54,15 +54,15 @@ public class HttpClient implements Component {
     public CompletableFuture<GatewayResponse> forwardRequest(GatewayRequest request, String toUrl) {
         BoundRequestBuilder builder = prepareRequest(request, toUrl);
 
-        // 流式请求（SSE / chunked）：Accept: text/event-stream 或路由显式 streaming，逐块透传不缓冲
-        if (isStreamingRequest(request)) {
-            return forwardStreaming(request, builder);
-        }
-
-        // QueryParam
+        // QueryParam 必须先附加：流式分支提前返回，否则会丢失查询参数
         if (request.getQueryParams() != null) {
             request.getQueryParams()
                     .forEach(builder::addQueryParam);
+        }
+
+        // 流式请求（SSE / chunked）：Accept: text/event-stream 或路由显式 streaming，逐块透传不缓冲
+        if (isStreamingRequest(request)) {
+            return forwardStreaming(request, builder);
         }
 
         // Body
