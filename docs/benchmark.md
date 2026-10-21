@@ -73,11 +73,59 @@
 ## 5. 复现方式
 
 ```bash
-# 1) 启动网关（可选参数：是否 agent / 是否访问日志）
-.tmp/rungw-otel.sh 1 0     # 1=启用 OTel agent，0=关闭访问日志
+# 1) 启动网关（OTel agent 可选；关闭访问日志用 -Dorg.slf4j.simpleLogger.log...）
+export OTEL_SERVICE_NAME=gatewave-core OTEL_EXPORTER_OTLP_ENDPOINT=http://127.0.0.1:4317 \
+       OTEL_EXPORTER_OTLP_PROTOCOL=grpc OTEL_INSTRUMENTATION_NETTY_ENABLED=false
+java -javaagent:/path/opentelemetry-javaagent.jar \
+     -Dorg.slf4j.simpleLogger.log.org.gateway.core.filter.impl.LogFilter=warn \
+     -DREDIS_ADDRESS=127.0.0.1 \
+     -cp "gateway-core/target/classes:gateway-common/target/classes:<deps>" \
+     org.gateway.core.server.GatewayServer
 
-# 2) 压测
-uv run --with aiohttp python .tmp/bench.py http://127.0.0.1:8080/shop/1 50 10
+# 2) 压测（脚本见下方附录）
+uv run --with aiohttp python bench.py http://127.0.0.1:8080/shop/1 50 10
+```
+
+### 附录：压测脚本（bench.py）
+
+```python
+"""固定并发、固定时长的 HTTP 压测：GET url，打印 rps 与分位延迟"""
+import asyncio, sys, time
+import aiohttp
+
+async def worker(session, url, deadline, lat, errs, n):
+    while time.perf_counter() < deadline:
+        t0 = time.perf_counter()
+        try:
+            async with session.get(url) as r:
+                await r.read()
+                (errs[0].__class__)  # noqa
+                if r.status >= 400:
+                    errs[0] += 1
+                else:
+                    lat.append((time.perf_counter() - t0) * 1000)
+        except Exception:
+            errs[0] += 1
+        n[0] += 1
+
+async def main():
+    url, conc, dur = sys.argv[1], int(sys.argv[2]), float(sys.argv[3])
+    lat, errs, n = [], [0], [0]
+    conn = aiohttp.TCPConnector(limit=conc)
+    async with aiohttp.ClientSession(connector=conn,
+                                     timeout=aiohttp.ClientTimeout(total=10)) as s:
+        await asyncio.gather(*[worker(s, url, time.perf_counter() + 2, [], [0], [0])
+                               for _ in range(conc)])           # 预热
+        lat.clear(); errs[0] = 0; n[0] = 0
+        start = time.perf_counter()
+        await asyncio.gather(*[worker(s, url, start + dur, lat, errs, n) for _ in range(conc)])
+        elapsed = time.perf_counter() - start
+    lat.sort()
+    pct = lambda p: lat[int(len(lat) * p)] if lat else 0
+    print(f"rps={len(lat)/elapsed:.1f} p50={pct(0.5):.1f} p90={pct(0.9):.1f} "
+          f"p99={pct(0.99):.1f} max={lat[-1] if lat else 0:.1f} err={errs[0]} total={n[0]}")
+
+asyncio.run(main())
 ```
 
 > 说明：压测脚本与网关运行脚本属于临时联调产物，不入库；
