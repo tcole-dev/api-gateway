@@ -41,6 +41,18 @@ services:
     environment:
       - REDIS_ADDRESS=redis
       - JWT_SECRET=${JWT_SECRET}
+      # ---- OpenTelemetry（可选）：留空即关闭链路追踪 ----
+      # 启用：把 otel/opentelemetry-javaagent.jar 放到 ./otel/ 下，并设置
+      #   OTEL_AGENT_OPTS=-javaagent:/otel/opentelemetry-javaagent.jar
+      - OTEL_AGENT_OPTS=${OTEL_AGENT_OPTS:-}
+      - OTEL_SERVICE_NAME=gatewave-core
+      - OTEL_EXPORTER_OTLP_ENDPOINT=${OTEL_EXPORTER_OTLP_ENDPOINT:-http://otel-collector:4317}
+      - OTEL_EXPORTER_OTLP_PROTOCOL=grpc
+      - OTEL_TRACES_EXPORTER=${OTEL_TRACES_EXPORTER:-otlp}
+      - OTEL_METRICS_EXPORTER=none
+      - OTEL_LOGS_EXPORTER=none
+    volumes:
+      - ./otel:/otel:ro
     depends_on:
       redis:
         condition: service_started

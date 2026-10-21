@@ -23,4 +23,7 @@ COPY --from=builder /app/gateway-core/target/gateway-core-1.0-SNAPSHOT.jar app.j
 
 EXPOSE 8080
 
-ENTRYPOINT ["java", "-jar", "app.jar"]
+# OTEL_AGENT_OPTS 用于可选挂载 OpenTelemetry javaagent：
+#   -javaagent:/otel/opentelemetry-javaagent.jar
+# 未提供时为空串，网关以内置的 no-op 埋点运行，不受影响。
+ENTRYPOINT ["sh", "-c", "exec java ${JAVA_OPTS:-} ${OTEL_AGENT_OPTS:-} -jar app.jar"]

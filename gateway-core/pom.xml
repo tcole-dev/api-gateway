@@ -69,6 +69,12 @@
             </exclusions>
         </dependency>
 
+        <!-- OpenTelemetry API：链路埋点，运行时由 OTel javaagent 提供 SDK 导出，未挂载时为 no-op -->
+        <dependency>
+            <groupId>io.opentelemetry</groupId>
+            <artifactId>opentelemetry-api</artifactId>
+        </dependency>
+
     </dependencies>
 
 

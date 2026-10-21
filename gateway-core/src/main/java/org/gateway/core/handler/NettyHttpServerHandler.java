@@ -36,9 +36,16 @@ public class NettyHttpServerHandler extends SimpleChannelInboundHandler<GatewayR
 
     @Override
     protected void channelRead0(ChannelHandlerContext ctx, GatewayRequest msg) throws Exception {
+        // 服务端 Span：提取上游 traceparent；挂载 OTel agent 时下游客户端埋点自动以本 Span 为父
+        io.opentelemetry.api.trace.Span span = org.gateway.core.tracing.Tracing.startServerSpan(
+                msg.getMethod().name(), msg.getPath(), msg.getHeaders(), msg.getRemoteAddress());
+        io.opentelemetry.context.Scope scope = org.gateway.core.tracing.Tracing.makeCurrent(span);
+
         filterChain.execute(msg).whenComplete((response, ex) -> {
+            scope.close();
             if (ex != null) {
                 log.error("请求处理异常: {}", ex.getMessage(), ex);
+                span.recordException(ex);
                 response = GatewayResponseWriter.errorResponse(
                         HttpResponseStatus.INTERNAL_SERVER_ERROR,
                         "Internal Server Error: " + ex.getMessage());
@@ -48,6 +55,11 @@ public class NettyHttpServerHandler extends SimpleChannelInboundHandler<GatewayR
                         HttpResponseStatus.INTERNAL_SERVER_ERROR,
                         "Internal Server Error: No response generated");
             }
+            String spanRouteId = response.getRouteId();
+            if (spanRouteId == null) {
+                spanRouteId = msg.getAttribute("routeId");
+            }
+            org.gateway.core.tracing.Tracing.endServerSpan(span, spanRouteId, response.getStatus());
 
             if (response.isStreaming() && response.getBodyStream() != null) {
                 writeStreamingResponse(ctx, response);
