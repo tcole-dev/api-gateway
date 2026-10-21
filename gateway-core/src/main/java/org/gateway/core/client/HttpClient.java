@@ -48,6 +48,9 @@ public class HttpClient implements Component {
     public CompletableFuture<GatewayResponse> forwardRequest(GatewayRequest request, String toUrl) {
         BoundRequestBuilder builder = client.prepare(request.getMethod().name(), toUrl);
 
+        // INLINE 认证模式注入的用户信息头（X-User-Id 等，覆盖客户端同名字段防止伪造）
+        Map<String, String> inlineHeaders = request.getAttribute("inlineHeaders");
+
         // Header：先透传原始头，再覆盖代理相关头
         if (request.getHeaders() != null) {
             request.getHeaders().forEach((key, value) -> {
@@ -55,8 +58,17 @@ public class HttpClient implements Component {
                 if ("X-Forwarded-For".equalsIgnoreCase(key) || "X-Real-IP".equalsIgnoreCase(key)) {
                     return;
                 }
+                // INLINE 注入头覆盖客户端同名头
+                if (inlineHeaders != null && inlineHeaders.containsKey(key)) {
+                    return;
+                }
                 builder.addHeader(key, value);
             });
+        }
+
+        // 注入用户信息头
+        if (inlineHeaders != null) {
+            inlineHeaders.forEach(builder::addHeader);
         }
 
         // 覆盖 X-Real-IP：真实客户端 IP

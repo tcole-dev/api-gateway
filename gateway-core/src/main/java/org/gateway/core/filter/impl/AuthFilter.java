@@ -1,6 +1,8 @@
 package org.gateway.core.filter.impl;
 
+import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Map;
 
 import org.gateway.common.config.GatewayConfig;
 import org.gateway.common.enums.FilterPhase;
@@ -14,6 +16,7 @@ import org.gateway.core.filter.AbstractGatewayFilter;
 import org.gateway.core.util.JwtUtil;
 import org.gateway.core.util.PathMatcher;
 
+import com.alibaba.fastjson2.JSON;
 import io.jsonwebtoken.Claims;
 import io.jsonwebtoken.ExpiredJwtException;
 import io.jsonwebtoken.JwtException;
@@ -60,7 +63,7 @@ public class AuthFilter extends AbstractGatewayFilter {
             return null;
         }
 
-        // 提取 Token
+        // 提取 Token（兼容 "Bearer xxx" 与裸 token 两种格式）
         String authorization = request.getHeaders().get("Authorization");
         String token = JwtUtil.extractToken(authorization);
         if (token == null) {
@@ -69,21 +72,18 @@ public class AuthFilter extends AbstractGatewayFilter {
             throw new UnauthorizedException("Missing or invalid Authorization header");
         }
 
-        // 解析并验证 Token
-        try {
-            Claims claims = jwtUtil.parseToken(token);
-            String userId = claims.getSubject();
-            if (userId == null || userId.isEmpty()) {
-                log.warn("[{}] 认证失败: Token 中缺少用户标识", request.getRequestId());
-                throw new UnauthorizedException("Invalid token: missing subject");
-            }
-
-            // 认证通过，写入上下文
-            request.setAttribute("userId", userId);
+        // 非 JWT 令牌（上游 Redis 会话令牌等）无法在网关验签，一律透传由上游校验
+        if (!JwtUtil.isJwt(token)) {
             request.setAttribute("token", token);
-            log.debug("[{}] 认证通过: userId={}", request.getRequestId(), userId);
+            log.debug("[{}] 非 JWT 令牌，透传上游校验: tokenPrefix={}",
+                    request.getRequestId(), token.substring(0, Math.min(8, token.length())));
             return null;
+        }
 
+        // 解析并验证 Token（签名 + 过期时间）
+        Claims claims;
+        try {
+            claims = jwtUtil.parseToken(token);
         } catch (ExpiredJwtException e) {
             log.warn("[{}] 认证失败: Token 已过期, path={}", request.getRequestId(), request.getPath());
             throw new UnauthorizedException("Token expired");
@@ -92,6 +92,36 @@ public class AuthFilter extends AbstractGatewayFilter {
                     request.getRequestId(), request.getPath(), e.getMessage());
             throw new UnauthorizedException("Invalid token: " + e.getMessage());
         }
+
+        String userId = claims.getSubject();
+        if (userId == null || userId.isEmpty()) {
+            log.warn("[{}] 认证失败: Token 中缺少用户标识", request.getRequestId());
+            throw new UnauthorizedException("Invalid token: missing subject");
+        }
+
+        // 认证通过，写入上下文
+        request.setAttribute("userId", userId);
+        request.setAttribute("token", token);
+
+        // INLINE 模式：网关解析令牌，将 uid 等用户信息绑定到请求头，供上游服务直接使用
+        if ("INLINE".equalsIgnoreCase(
+                route.getAuthMode() == null ? "PASS_THROUGH" : route.getAuthMode())) {
+            Map<String, String> inlineHeaders = new LinkedHashMap<>();
+            inlineHeaders.put("X-User-Id", JwtUtil.toHeaderValue(userId));
+            String name = claims.get("username", String.class);
+            if (name == null) {
+                name = claims.get("nickname", String.class);
+            }
+            if (name != null && !name.isEmpty()) {
+                inlineHeaders.put("X-User-Name", JwtUtil.toHeaderValue(name));
+            }
+            inlineHeaders.put("X-Auth-Claims", JwtUtil.toHeaderValue(JSON.toJSONString(claims)));
+            request.setAttribute("inlineHeaders", inlineHeaders);
+            log.debug("[{}] 认证通过(INLINE): userId={}, 注入头 {}", request.getRequestId(), userId, inlineHeaders.keySet());
+        } else {
+            log.debug("[{}] 认证通过(透传): userId={}", request.getRequestId(), userId);
+        }
+        return null;
     }
 
     /**
