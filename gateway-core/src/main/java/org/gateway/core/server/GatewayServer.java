@@ -67,6 +67,10 @@ public class GatewayServer {
             // 优雅关闭
             try {
                 HttpClient.closeClient(); // 优雅关闭 HttpClient
+                var discoveryManager = BeanContainer.getBean(org.gateway.core.discovery.DiscoveryManager.class);
+                if (discoveryManager != null) {
+                    discoveryManager.stop(); // 停止 Nacos 服务发现轮询
+                }
 
                 bossGroup.shutdownGracefully().sync();
                 workerGroup.shutdownGracefully().sync();

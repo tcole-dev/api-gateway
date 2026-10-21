@@ -37,6 +37,16 @@ public class RouteDefinition {
     // 熔断阈值，单位：百分比，超过该值则触发熔断
     private int circuitBreakerLimit;
 
+    // 服务发现：绑定的注册中心服务名（如 hmdp-shop）。
+    // 非空时实例列表由网关从 Nacos 实时拉取，serviceInstances 仅作为注册中心不可用时的静态兜底
+    private String discoveryServiceId;
+
+    // 认证模式：PASS_THROUGH=网关验签后令牌透传（默认）；INLINE=网关解析令牌并绑定用户信息请求头
+    private String authMode;
+
+    // 是否按流式响应透传（SSE / chunked），null/false 时按完整响应缓冲
+    private Boolean streaming;
+
     public static RouteDefinition fromJson(String json) {
         return JSON.parseObject(json, RouteDefinition.class);
     }

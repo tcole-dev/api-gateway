@@ -7,6 +7,7 @@ import org.gateway.common.utils.YamlUtil;
 import org.gateway.core.balance.BalanceLoader;
 import org.gateway.core.circuit.CircuitBreakerManager;
 import org.gateway.core.client.RedissonComponent;
+import org.gateway.core.discovery.DiscoveryManager;
 import org.gateway.core.filter.FilterChain;
 import org.gateway.core.filter.impl.AuthFilter;
 import org.gateway.core.filter.impl.ErrorFilter;
@@ -106,7 +107,10 @@ public class BeanContainer {
         filterChain.addFilter(new AuthFilter());
         beanMap.put(FilterChain.class, filterChain);
 
-        // 10. 所有组件就绪，初始化熔断器（RouteManager 构造时 CircuitBreakerManager 尚未注册）
+        // 10. 注册并启动服务发现（拉取 Nacos 实例快照，推送 RouteManager 热刷新）
+        new DiscoveryManager(gatewayConfig.getNacos()).start();
+
+        // 11. 所有组件就绪，初始化熔断器（RouteManager 构造时 CircuitBreakerManager 尚未注册）
         circuitBreakerManager.reconcile(routeManager.getRouteMap());
     }
 
@@ -139,6 +143,11 @@ public class BeanContainer {
 
         if (config.getNacos() != null) {
             GatewayConfig.NacosConfig nacos = config.getNacos();
+            // NACOS_DISCOVERY_ENABLED=true/false 可覆盖 yaml 中的启用开关
+            String enabledEnv = DotenvUtil.get("NACOS_DISCOVERY_ENABLED");
+            if (enabledEnv != null && !enabledEnv.isBlank()) {
+                nacos.setEnabled(Boolean.parseBoolean(enabledEnv.trim()));
+            }
             nacos.setServerAddr(resolveValue(nacos.getServerAddr()));
             nacos.setNamespace(resolveValue(nacos.getNamespace()));
             nacos.setGroup(resolveValue(nacos.getGroup()));

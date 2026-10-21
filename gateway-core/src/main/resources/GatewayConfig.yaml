@@ -7,6 +7,22 @@ localRoute: "localRoute.yaml"
 distributedRateLimit: true
 jwtSecret: "${JWT_SECRET}"
 
+# 服务发现（Nacos 注册中心）：
+# enabled 可被环境变量 NACOS_DISCOVERY_ENABLED 覆盖；启用后路由通过
+# discoveryServiceId 绑定注册中心服务名，实例列表按 pollIntervalMs 周期热刷新
+nacos:
+  enabled: false
+  serverAddr: "${NACOS_ADDR:127.0.0.1:8848}"
+  namespace: ""
+  group: "HMDP"
+  pollIntervalMs: 5000
+  defaultScheme: "http"
+  keepStaleSnapshot: true
+  # 注册中心不可用时/主路由表未命中时的兜底路由（/** 通配，参考示例见下）
+  fallbackRoutes: []
+  # 额外订阅的服务名（服务列表分页遗漏时补充）
+  serviceIds: []
+
 # 启用后仅监听 HTTPS 端口，HTTP 不可用
 # 证书格式：PKCS12 (.p12 / .pfx)，路径必须为绝对路径
 ssl:
