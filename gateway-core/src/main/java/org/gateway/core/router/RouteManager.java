@@ -242,13 +242,15 @@ public class RouteManager implements Component {
             List<ServiceInstance> healthy = new ArrayList<>(discovered.stream()
                     .filter(ServiceInstance::isHealthy)
                     .toList());
+            log.debug("[发现] 路由 {} 绑定服务 {}，快照 {} 条，健康 {} 条",
+                    def.getRouteId(), def.getDiscoveryServiceId(), discovered.size(), healthy.size());
             if (!healthy.isEmpty()) {
                 copy.setServiceInstances(healthy);
             }
             // 快照存在但无健康实例 → 保持原实例列表兜底，由调用方处理不可用
         } else {
-            log.debug("服务 {} 暂无发现实例，路由 {} 使用静态实例兜底",
-                    def.getDiscoveryServiceId(), def.getRouteId());
+            log.debug("[发现] 路由 {} 绑定服务 {} 无快照，静态实例兜底",
+                    def.getRouteId(), def.getDiscoveryServiceId());
         }
         return copy;
     }

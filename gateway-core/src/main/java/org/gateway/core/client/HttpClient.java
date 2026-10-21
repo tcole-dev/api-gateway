@@ -1,18 +1,24 @@
 package org.gateway.core.client;
 
+import java.util.LinkedHashMap;
 import java.util.Map;
 import java.util.StringJoiner;
 import java.util.concurrent.CompletableFuture;
 
+
+import org.asynchttpclient.AsyncHandler;
 import org.asynchttpclient.AsyncHttpClient;
 import org.asynchttpclient.AsyncHttpClientConfig;
 import org.asynchttpclient.BoundRequestBuilder;
 import org.asynchttpclient.DefaultAsyncHttpClient;
 import org.asynchttpclient.DefaultAsyncHttpClientConfig;
+import org.asynchttpclient.HttpResponseBodyPart;
+import org.asynchttpclient.HttpResponseStatus;
 import org.asynchttpclient.ListenableFuture;
 import org.asynchttpclient.Response;
 import org.gateway.common.model.GatewayRequest;
 import org.gateway.common.model.GatewayResponse;
+import org.gateway.common.model.HttpBodyStream;
 import org.gateway.core.bean.BeanContainer;
 import org.gateway.core.bean.Component;
 
@@ -46,6 +52,55 @@ public class HttpClient implements Component {
 
 
     public CompletableFuture<GatewayResponse> forwardRequest(GatewayRequest request, String toUrl) {
+        BoundRequestBuilder builder = prepareRequest(request, toUrl);
+
+        // 流式请求（SSE / chunked）：Accept: text/event-stream 或路由显式 streaming，逐块透传不缓冲
+        if (isStreamingRequest(request)) {
+            return forwardStreaming(request, builder);
+        }
+
+        // QueryParam
+        if (request.getQueryParams() != null) {
+            request.getQueryParams()
+                    .forEach(builder::addQueryParam);
+        }
+
+        // Body
+        if (request.getBody() != null
+                && request.getBody().length > 0) {
+            builder.setBody(request.getBody());
+        }
+
+        CompletableFuture<GatewayResponse> cf = new CompletableFuture<>();
+        ListenableFuture<Response> future = builder.execute();
+
+        // 异步回调：在当前EventLoop线程执行，无线程切换
+        future.addListener(() -> {
+            try {
+                Response response = future.get();
+                GatewayResponse gatewayResponse = GatewayResponse.builder()
+                        .requestId(request.getRequestId())
+                        .status(response.getStatusCode())
+                        .headers(response.getHeaders().entries().stream()
+                                .collect(java.util.stream.Collectors.toMap(
+                                        Map.Entry::getKey,
+                                        Map.Entry::getValue,
+                                        (v1, v2) -> v2)))
+                        .body(response.getResponseBodyAsBytes())
+                        .build();
+                cf.complete(gatewayResponse);
+            } catch (Exception e) {
+                cf.completeExceptionally(e);
+            }
+        }, Runnable::run);
+
+        return cf;
+    }
+
+    /**
+     * 构建上游请求：透传头 + 代理头覆盖 + INLINE 认证注入 + X-Real-IP/XFF 重写
+     */
+    private BoundRequestBuilder prepareRequest(GatewayRequest request, String toUrl) {
         BoundRequestBuilder builder = client.prepare(request.getMethod().name(), toUrl);
 
         // INLINE 认证模式注入的用户信息头（X-User-Id 等，覆盖客户端同名字段防止伪造）
@@ -92,40 +147,93 @@ public class HttpClient implements Component {
         }
         builder.addHeader("X-Forwarded-For", xffJoiner.toString());
 
-        // QueryParam
-        if (request.getQueryParams() != null) {
-            request.getQueryParams()
-                    .forEach(builder::addQueryParam);
-        }
+        return builder;
+    }
 
-        // Body
-        if (request.getBody() != null
-                && request.getBody().length > 0) {
-            builder.setBody(request.getBody());
+    /**
+     * 判断请求是否需要流式透传：
+     * - 请求 Accept 包含 text/event-stream（SSE）
+     * - 或路由显式声明 streaming=true（任意 chunked 流）
+     */
+    private boolean isStreamingRequest(GatewayRequest request) {
+        var route = request.<org.gateway.common.model.RouteDefinition>getAttribute("route");
+        if (route != null && Boolean.TRUE.equals(route.getStreaming())) {
+            return true;
         }
+        String accept = request.getHeaders() == null ? null : request.getHeaders().get("Accept");
+        return accept != null && accept.contains("text/event-stream");
+    }
 
+    /**
+     * 流式转发：上游逐 BodyPart 送达，经 HttpBodyStream 直接透传到客户端写出回调。
+     * 流式请求关闭 AHC 请求/读超时（SSE 如 LLM 输出可能长时间静默），
+     * 生命周期由下游连接关闭与客户端断开共同决定。
+     */
+    private CompletableFuture<GatewayResponse> forwardStreaming(GatewayRequest request, BoundRequestBuilder builder) {
         CompletableFuture<GatewayResponse> cf = new CompletableFuture<>();
-        ListenableFuture<Response> future = builder.execute();
+        HttpBodyStream bodyStream = new HttpBodyStream();
 
-        // 异步回调：在当前EventLoop线程执行，无线程切换
-        future.addListener(() -> {
-            try {
-                Response response = future.get();
-                GatewayResponse gatewayResponse = GatewayResponse.builder()
-                        .requestId(request.getRequestId())
-                        .status(response.getStatusCode())
-                        .headers(response.getHeaders().entries().stream()
-                                .collect(java.util.stream.Collectors.toMap(
-                                        Map.Entry::getKey,
-                                        Map.Entry::getValue,
-                                        (v1, v2) -> v2)))
-                        .body(response.getResponseBodyAsBytes())
-                        .build();
-                cf.complete(gatewayResponse);
-            } catch (Exception e) {
-                cf.completeExceptionally(e);
+        builder.setRequestTimeout(0).setReadTimeout(0);
+
+        builder.execute(new AsyncHandler<GatewayResponse>() {
+            private int statusCode = -1;
+            private GatewayResponse headerResponse;
+
+            @Override
+            public AsyncHandler.State onStatusReceived(HttpResponseStatus status) {
+                this.statusCode = status.getStatusCode();
+                return AsyncHandler.State.CONTINUE;
             }
-        }, Runnable::run);
+
+            @Override
+            public AsyncHandler.State onHeadersReceived(io.netty.handler.codec.http.HttpHeaders headers) {
+                Map<String, String> headerMap = new LinkedHashMap<>();
+                for (Map.Entry<String, String> entry : headers) {
+                    // 分块/长度/连接由网关与下游连接自身管理，上游字段不下发
+                    if ("Transfer-Encoding".equalsIgnoreCase(entry.getKey())
+                            || "Content-Length".equalsIgnoreCase(entry.getKey())
+                            || "Connection".equalsIgnoreCase(entry.getKey())
+                            || "Keep-Alive".equalsIgnoreCase(entry.getKey())) {
+                        continue;
+                    }
+                    headerMap.putIfAbsent(entry.getKey(), entry.getValue());
+                }
+
+                this.headerResponse = GatewayResponse.builder()
+                        .requestId(request.getRequestId())
+                        .status(statusCode)
+                        .headers(headerMap)
+                        .streaming(true)
+                        .bodyStream(bodyStream)
+                        .build();
+                // 响应头先返回，Body 后续逐块透传
+                cf.complete(headerResponse);
+                return AsyncHandler.State.CONTINUE;
+            }
+
+            @Override
+            public AsyncHandler.State onBodyPartReceived(HttpResponseBodyPart bodyPart) {
+                bodyStream.onPart(bodyPart.getBodyPartBytes());
+                return AsyncHandler.State.CONTINUE;
+            }
+
+            @Override
+            public GatewayResponse onCompleted() {
+                bodyStream.finish(null);
+                return headerResponse;
+            }
+
+            @Override
+            public void onThrowable(Throwable t) {
+                if (!cf.isDone()) {
+                    // 响应头未返回：视为转发失败，允许上层重试/错误处理
+                    cf.completeExceptionally(t);
+                } else {
+                    // 流中途断开：通知下游关闭连接
+                    bodyStream.finish(t);
+                }
+            }
+        });
 
         return cf;
     }
