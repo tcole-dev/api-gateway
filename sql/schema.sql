@@ -56,15 +56,4 @@ CREATE TABLE `gateway_service_instance` (
 -- 初始化示例数据
 -- 默认管理员账号 admin / admin123 (BCrypt加密)
 INSERT INTO `admin_user` (`username`, `password`)
-VALUES ('admin', '$10$Rn5jr5gwWXW9B75m7SEi7e0iIqPXS1DQ1Hib4fbEN5vjta7d7bJsG');
-
-INSERT INTO `gateway_route` (`route_id`, `path`, `enabled`, `sort_order`, `limit_rate`, `auth_paths`, `circuit_breaker_limit`, `description`)
-VALUES
-    ('user-service',  '/api/user/**',  1, 10, 100, NULL,          50, '用户服务路由'),
-    ('order-service', '/api/order/**', 1, 20, 80,  NULL,          60, '订单服务路由');
-
-INSERT INTO `gateway_service_instance` (`route_id`, `instance_id`, `host`, `port`, `weight`, `healthy`, `scheme`)
-VALUES
-    ('user-service',  'user-1',  '127.0.0.1', 8081, 100, 1, 'http'),
-    ('user-service',  'user-2',  '127.0.0.1', 8082, 80,  1, 'http'),
-    ('order-service', 'order-1', '127.0.0.1', 9001, 100, 1, 'http');
+VALUES ('admin', '$2a$10$Rn5jr5gwWXW9B75m7SEi7e0iIqPXS1DQ1Hib4fbEN5vjta7d7bJsG');

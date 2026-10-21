@@ -2,7 +2,7 @@ nettyPort: 8080
 redisAddress: "${REDIS_ADDRESS:localhost}"
 redisPort: 6379
 requestBodyMaxSize: 10240
-localRoute: "testRoute.yaml"
+localRoute: "localRoute.yaml"
 
 distributedRateLimit: true
 jwtSecret: "${JWT_SECRET}"
