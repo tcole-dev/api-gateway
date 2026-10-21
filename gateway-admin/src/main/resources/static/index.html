@@ -1,430 +1,482 @@
 <!DOCTYPE html>
 <html lang="zh-CN">
 <head>
-    <meta charset="UTF-8">
-    <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>GateWave API Gateway</title>
-    <link rel="stylesheet" href="style.css">
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>GateWave API Gateway</title>
+<link rel="stylesheet" href="style.css">
 </head>
 <body>
-    <div id="app">
+<div id="app">
 
-        <!-- ==================== 登录页 ==================== -->
-        <div v-if="!loggedIn" class="login-page">
-            <div class="login-card">
-                <div class="login-logo">
-                    <span class="logo-icon">🌊</span>
-                    <h1>GateWave API Gateway</h1>
-                    <p class="login-subtitle">轻量级API网关与流量治理平台</p>
-                </div>
-                <form @submit.prevent="doLogin">
-                    <div class="form-group">
-                        <label>用户名</label>
-                        <input class="input" v-model="loginForm.username" placeholder="请输入用户名" autofocus>
-                    </div>
-                    <div class="form-group">
-                        <label>密码</label>
-                        <input class="input" type="password" v-model="loginForm.password" placeholder="请输入密码" @keyup.enter="doLogin">
-                    </div>
-                    <div v-if="loginError" class="login-error">{{ loginError }}</div>
-                    <button class="btn btn-primary btn-block" type="submit" :disabled="loginLoading">
-                        {{ loginLoading ? '登录中...' : '登 录' }}
-                    </button>
-                </form>
+    <!-- ==================== 登录页 ==================== -->
+    <div v-if="!loggedIn" class="login-page">
+        <div class="login-card">
+            <div class="login-logo">
+                <span class="logo-icon">🌊</span>
+                <h1>GateWave API Gateway</h1>
+                <p class="login-subtitle">轻量级API网关与流量治理平台</p>
             </div>
+            <form @submit.prevent="doLogin">
+                <div class="form-group">
+                    <label>用户名</label>
+                    <input class="input" v-model="loginForm.username" placeholder="请输入用户名" autocomplete="username">
+                </div>
+                <div class="form-group">
+                    <label>密码</label>
+                    <input class="input" type="password" v-model="loginForm.password" placeholder="请输入密码" autocomplete="current-password">
+                </div>
+                <div v-if="loginError" class="login-error">{{ loginError }}</div>
+                <button class="btn btn-primary btn-block" type="submit" :disabled="loginLoading">
+                    {{ loginLoading ? '登录中...' : '登 录' }}
+                </button>
+            </form>
         </div>
+    </div>
 
-        <!-- ==================== 主界面 ==================== -->
-        <template v-if="loggedIn">
-            <aside class="sidebar">
-                <div class="logo">
-                    <span class="logo-icon">🌊</span>
-                    <span class="logo-text">GateWave</span>
+    <!-- ==================== 主界面 ==================== -->
+    <template v-if="loggedIn">
+        <aside class="sidebar">
+            <div class="logo">
+                <span class="logo-icon">🌊</span>
+                <span class="logo-text">GateWave</span>
+            </div>
+            <nav class="nav">
+                <a class="nav-item" :class="{ active: page === 'dashboard' }" @click="go('dashboard')">
+                    <span class="nav-icon">📊</span> 仪表盘
+                </a>
+                <a class="nav-item" :class="{ active: ['routes','routeDetail','instances'].includes(page) }" @click="go('routes')">
+                    <span class="nav-icon">🔀</span> 路由管理
+                </a>
+                <a class="nav-item" :class="{ active: page === 'discovery' }" @click="go('discovery')">
+                    <span class="nav-icon">🕸</span> 服务发现
+                </a>
+                <a class="nav-item" :class="{ active: page === 'users' }" @click="go('users')">
+                    <span class="nav-icon">👤</span> 用户管理
+                </a>
+            </nav>
+            <div class="sidebar-footer">
+                <div class="user-info">
+                    <span class="user-avatar">{{ (currentUser || 'A')[0].toUpperCase() }}</span>
+                    <span class="user-name">{{ currentUser || 'admin' }}</span>
                 </div>
-                <nav class="nav">
-                    <a class="nav-item" :class="{ active: page === 'dashboard' }" @click="page = 'dashboard'">
-                        <span class="nav-icon">📊</span> 仪表盘
-                    </a>
-                    <a class="nav-item" :class="{ active: page === 'routes' || page === 'instances' || page === 'routeDetail' }" @click="page = 'routes'">
-                        <span class="nav-icon">🔀</span> 路由管理
-                    </a>
-                    <a class="nav-item" :class="{ active: page === 'users' }" @click="page = 'users'; loadUsers()">
-                        <span class="nav-icon">👤</span> 用户管理
-                    </a>
-                </nav>
-                <div class="sidebar-footer">
-                    <div class="user-info">
-                        <span class="user-avatar">{{ (currentUser || 'A')[0].toUpperCase() }}</span>
-                        <span class="user-name">{{ currentUser || 'admin' }}</span>
-                    </div>
-                    <a class="logout-link" @click="doLogout">退出</a>
-                </div>
-            </aside>
+                <a class="logout-link" @click="doLogout">退出</a>
+            </div>
+        </aside>
 
-            <main class="main">
+        <main class="main">
 
-                <!-- ======== 仪表盘 ======== -->
-                <div v-if="page === 'dashboard'">
-                    <div class="page-header">
-                        <h2>仪表盘</h2>
-                        <div class="header-actions">
-                            <span class="auto-refresh" :class="{ active: autoRefresh }" @click="toggleAutoRefresh">
-                                {{ autoRefresh ? '⟳ 自动刷新' : '⟳ 手动' }}
-                            </span>
-                            <button class="btn btn-primary" @click="publishRoutes">🚀 发布路由</button>
-                        </div>
-                    </div>
-
-                    <!-- 概览卡片 -->
-                    <div class="card-grid">
-                        <div class="card stat-card">
-                            <div class="stat-label">路由总数</div>
-                            <div class="stat-value">{{ overview.routeCount || 0 }}</div>
-                            <div class="stat-sub">已启用 {{ overview.enabledRouteCount || 0 }}</div>
-                        </div>
-                        <div class="card stat-card">
-                            <div class="stat-label">实例总数</div>
-                            <div class="stat-value">{{ overview.instanceCount || 0 }}</div>
-                            <div class="stat-sub">健康 {{ overview.healthyInstanceCount || 0 }}</div>
-                        </div>
-                        <div class="card stat-card" :class="metricsCardClass('qps')">
-                            <div class="stat-label">平均 QPS</div>
-                            <div class="stat-value">{{ metrics.global?.avgQps || 0 }}</div>
-                            <div class="stat-sub">近期 {{ metrics.global?.recentQps || 0 }}/s</div>
-                        </div>
-                        <div class="card stat-card" :class="metricsCardClass('error')">
-                            <div class="stat-label">错误率</div>
-                            <div class="stat-value">{{ (metrics.global?.errorRate || 0).toFixed(2) }}%</div>
-                            <div class="stat-sub">错误 {{ metrics.global?.errorCount || 0 }} 次</div>
-                        </div>
-                    </div>
-
-                    <!-- 响应时间面板 -->
-                    <div class="card" style="margin-top: 20px;">
-                        <div class="card-title">⏱ 响应时间</div>
-                        <div class="rt-panel">
-                            <div class="rt-item">
-                                <div class="rt-value">{{ metrics.global?.p50 || 0 }}<span class="rt-unit">ms</span></div>
-                                <div class="rt-label">P50 (中位)</div>
-                            </div>
-                            <div class="rt-divider"></div>
-                            <div class="rt-item">
-                                <div class="rt-value" :class="(metrics.global?.p99 || 0) > 500 ? 'text-danger' : ''">{{ metrics.global?.p99 || 0 }}<span class="rt-unit">ms</span></div>
-                                <div class="rt-label">P99</div>
-                            </div>
-                            <div class="rt-divider"></div>
-                            <div class="rt-item">
-                                <div class="rt-value" :class="(metrics.global?.maxRt || 0) > 1000 ? 'text-danger' : ''">{{ metrics.global?.maxRt || 0 }}<span class="rt-unit">ms</span></div>
-                                <div class="rt-label">最大 RT</div>
-                            </div>
-                            <div class="rt-divider"></div>
-                            <div class="rt-item">
-                                <div class="rt-value">{{ metrics.global?.requestCount || 0 }}</div>
-                                <div class="rt-label">总请求数</div>
-                            </div>
-                        </div>
-                    </div>
-
-                    <!-- 路由维度指标 -->
-                    <div class="card" style="margin-top: 20px;">
-                        <div class="card-title">📈 路由维度指标</div>
-                        <table class="table" v-if="metrics.routes && metrics.routes.length">
-                            <thead>
-                                <tr>
-                                    <th>路由ID</th>
-                                    <th>请求数</th>
-                                    <th>错误数</th>
-                                    <th>QPS</th>
-                                    <th>错误率</th>
-                                    <th>P50</th>
-                                    <th>P99</th>
-                                    <th>最大RT</th>
-                                </tr>
-                            </thead>
-                            <tbody>
-                                <tr v-for="r in metrics.routes" :key="r.routeId">
-                                    <td><span class="tag">{{ r.routeId }}</span></td>
-                                    <td>{{ r.requestCount }}</td>
-                                    <td :class="r.errorCount > 0 ? 'text-danger' : ''">{{ r.errorCount }}</td>
-                                    <td>{{ r.avgQps }}</td>
-                                    <td>
-                                        <span class="badge" :class="r.errorRate > 5 ? 'badge-danger' : r.errorRate > 0 ? 'badge-warning' : 'badge-success'">
-                                            {{ (r.errorRate || 0).toFixed(2) }}%
-                                        </span>
-                                    </td>
-                                    <td>{{ r.p50 }}ms</td>
-                                    <td :class="(r.p99 || 0) > 500 ? 'text-danger' : ''">{{ r.p99 }}ms</td>
-                                    <td :class="(r.maxRt || 0) > 1000 ? 'text-danger' : ''">{{ r.maxRt }}ms</td>
-                                </tr>
-                            </tbody>
-                        </table>
-                        <div v-else class="empty-state">暂无路由指标数据，请先发布路由并产生流量</div>
+            <!-- ======== 仪表盘 ======== -->
+            <div v-if="page === 'dashboard'">
+                <div class="page-header">
+                    <h2>仪表盘</h2>
+                    <div class="header-actions">
+                        <span class="auto-refresh" :class="{ active: dashboardTimer }" @click="toggleDashboardRefresh">
+                            {{ dashboardTimer ? '⟳ 自动刷新' : '⟳ 手动' }}
+                        </span>
+                        <button class="btn" @click="publishRoutes">🚀 发布路由</button>
+                        <button class="btn btn-primary" @click="go('routes')">🔀 配置路由</button>
                     </div>
                 </div>
 
-                <!-- ======== 路由管理 ======== -->
-                <div v-if="page === 'routes'">
-                    <div class="page-header">
-                        <h2>路由管理</h2>
-                        <div class="header-actions">
-                            <input class="input" v-model="searchRouteId" placeholder="搜索路由ID..." @keyup.enter="loadRoutes" style="width: 200px;">
-                            <button class="btn btn-primary" @click="openRouteModal()">+ 新建路由</button>
+                <!-- 概览卡片 -->
+                <div class="card-grid">
+                    <div class="card stat-card">
+                        <div class="stat-label">路由总数</div>
+                        <div class="stat-value">{{ overview.routeCount || 0 }}</div>
+                        <div class="stat-sub">已启用 {{ overview.enabledRouteCount || 0 }}</div>
+                    </div>
+                    <div class="card stat-card">
+                        <div class="stat-label">实例总数</div>
+                        <div class="stat-value">{{ overview.instanceCount || 0 }}</div>
+                        <div class="stat-sub">健康 {{ overview.healthyInstanceCount || 0 }}</div>
+                    </div>
+                    <div class="card stat-card">
+                        <div class="stat-label">平均 QPS</div>
+                        <div class="stat-value">{{ metrics.global?.avgQps ?? 0 }}</div>
+                        <div class="stat-sub">近期 {{ metrics.global?.recentQps ?? 0 }}/s</div>
+                    </div>
+                    <div class="card stat-card" :class="(metrics.global?.errorRate ?? 0) > 5 ? 'stat-card-danger' : ''">
+                        <div class="stat-label">错误率</div>
+                        <div class="stat-value">{{ fmtPct(metrics.global?.errorRate) }}</div>
+                        <div class="stat-sub">错误 {{ metrics.global?.errorCount || 0 }} 次</div>
+                    </div>
+                </div>
+
+                <!-- 响应时间 -->
+                <div class="card" style="margin-top: 20px;">
+                    <div class="card-title">⏱ 响应时间</div>
+                    <div class="rt-panel">
+                        <div class="rt-item">
+                            <div class="rt-value">{{ metrics.global?.p50 ?? 0 }}<span class="rt-unit">ms</span></div>
+                            <div class="rt-label">P50 (中位)</div>
+                        </div>
+                        <div class="rt-divider"></div>
+                        <div class="rt-item">
+                            <div class="rt-value" :class="(metrics.global?.p99 ?? 0) > 500 ? 'text-danger' : ''">{{ metrics.global?.p99 ?? 0 }}<span class="rt-unit">ms</span></div>
+                            <div class="rt-label">P99</div>
+                        </div>
+                        <div class="rt-divider"></div>
+                        <div class="rt-item">
+                            <div class="rt-value" :class="(metrics.global?.maxRt ?? 0) > 1000 ? 'text-danger' : ''">{{ metrics.global?.maxRt ?? 0 }}<span class="rt-unit">ms</span></div>
+                            <div class="rt-label">最大 RT</div>
+                        </div>
+                        <div class="rt-divider"></div>
+                        <div class="rt-item">
+                            <div class="rt-value">{{ metrics.global?.requestCount || 0 }}</div>
+                            <div class="rt-label">总请求数</div>
+                        </div>
+                    </div>
+                </div>
+
+                <!-- 路由维度指标 -->
+                <div class="card" style="margin-top: 20px;">
+                    <div class="card-title">📈 路由维度指标</div>
+                    <table class="table" v-if="metrics.routes && metrics.routes.length">
+                        <thead>
+                            <tr>
+                                <th>路由ID</th><th>请求数</th><th>错误数</th><th>QPS</th><th>错误率</th><th>P50</th><th>P99</th><th>最大RT</th>
+                            </tr>
+                        </thead>
+                        <tbody>
+                            <tr v-for="r in metrics.routes" :key="r.routeId">
+                                <td><span class="tag">{{ r.routeId }}</span></td>
+                                <td>{{ r.requestCount }}</td>
+                                <td :class="r.errorCount > 0 ? 'text-danger' : ''">{{ r.errorCount }}</td>
+                                <td>{{ r.avgQps }}</td>
+                                <td>
+                                    <span class="badge" :class="r.errorRate > 5 ? 'badge-danger' : r.errorRate > 0 ? 'badge-warning' : 'badge-success'">
+                                        {{ fmtPct(r.errorRate) }}
+                                    </span>
+                                </td>
+                                <td>{{ r.p50 }}ms</td>
+                                <td :class="(r.p99 ?? 0) > 500 ? 'text-danger' : ''">{{ r.p99 }}ms</td>
+                                <td :class="(r.maxRt ?? 0) > 1000 ? 'text-danger' : ''">{{ r.maxRt }}ms</td>
+                            </tr>
+                        </tbody>
+                    </table>
+                    <div v-else class="empty-state">暂无路由指标数据，请先发布路由并产生流量</div>
+                </div>
+            </div>
+
+            <!-- ======== 路由管理 ======== -->
+            <div v-if="page === 'routes'">
+                <div class="page-header">
+                    <h2>路由管理</h2>
+                    <div class="header-actions">
+                        <input class="input" v-model="routeSearch" placeholder="搜索路由ID..." @keyup.enter="reloadRoutes" style="width: 200px;">
+                        <select class="input" v-model="routeEnabledFilter" @change="reloadRoutes" style="width: 110px;">
+                            <option value="">全部状态</option>
+                            <option value="true">启用</option>
+                            <option value="false">禁用</option>
+                        </select>
+                        <button class="btn" @click="reloadRoutes">🔍 搜索</button>
+                        <button class="btn btn-primary" @click="openRouteModal()">+ 新建路由</button>
+                    </div>
+                </div>
+
+                <div class="card">
+                    <table class="table">
+                        <thead>
+                            <tr>
+                                <th>路由ID</th><th>路径</th><th>状态</th><th>优先级</th><th>限流</th><th>熔断</th><th>认证</th><th>实例来源</th><th>操作</th>
+                            </tr>
+                        </thead>
+                        <tbody>
+                            <tr v-for="route in routes" :key="route.id">
+                                <td><span class="tag">{{ route.routeId }}</span></td>
+                                <td><code>{{ route.path }}</code></td>
+                                <td>
+                                    <span class="badge" style="cursor:pointer" :class="route.enabled ? 'badge-success' : 'badge-disabled'"
+                                          @click="toggleRoute(route)" title="点击切换">
+                                        {{ route.enabled ? '启用' : '禁用' }}
+                                    </span>
+                                </td>
+                                <td>{{ route.sortOrder }}</td>
+                                <td>{{ route.limitRate > 0 ? route.limitRate + '/s' : '—' }}</td>
+                                <td>{{ route.circuitBreakerLimit }}%</td>
+                                <td>
+                                    <span v-if="!route.authPaths || !route.authPaths.length" class="text-secondary">无</span>
+                                    <span v-else-if="route.authPaths.length === 1 && route.authPaths[0] === '*'" class="badge badge-warning">全路径</span>
+                                    <span v-else class="tag" :title="route.authPaths.join(', ')">{{ route.authPaths.length }}条</span>
+                                    <span v-if="route.authMode === 'INLINE'" class="badge badge-info" title="网关解析注入用户信息头">INLINE</span>
+                                </td>
+                                <td>
+                                    <span v-if="route.discoveryServiceId" class="badge badge-info" :title="'Nacos: ' + route.discoveryServiceId">
+                                        🕸 {{ route.discoveryServiceId }}
+                                    </span>
+                                    <span v-else class="text-secondary">静态</span>
+                                </td>
+                                <td class="actions">
+                                    <button class="btn btn-sm" @click="openRouteDetail(route)">详情</button>
+                                    <button class="btn btn-sm" @click="openInstances(route)">实例</button>
+                                    <button class="btn btn-sm" @click="openRouteModal(route)">编辑</button>
+                                    <button class="btn btn-sm btn-danger" @click="deleteRoute(route)">删除</button>
+                                </td>
+                            </tr>
+                        </tbody>
+                    </table>
+                    <div v-if="!routes.length" class="empty-state">暂无路由数据</div>
+
+                    <div class="pagination" v-if="routeTotal > routePageSize">
+                        <button class="btn btn-sm" :disabled="routePageNum <= 1" @click="routePageNum--; loadRoutes()">上一页</button>
+                        <span class="page-info">{{ routePageNum }} / {{ Math.max(1, Math.ceil(routeTotal / routePageSize)) }}</span>
+                        <button class="btn btn-sm" :disabled="routePageNum * routePageSize >= routeTotal" @click="routePageNum++; loadRoutes()">下一页</button>
+                    </div>
+                </div>
+            </div>
+
+            <!-- ======== 路由详情 ======== -->
+            <div v-if="page === 'routeDetail'">
+                <div class="page-header">
+                    <h2>
+                        <a class="back-link" @click="go('routes')">← 路由管理</a>
+                        / {{ detailRoute?.routeId }}
+                    </h2>
+                    <div class="header-actions">
+                        <button class="btn" @click="openRouteModal(detailRoute)">编辑</button>
+                        <button class="btn" @click="openInstances(detailRoute)">管理实例</button>
+                    </div>
+                </div>
+
+                <div class="detail-grid" v-if="detailRoute">
+                    <div class="card">
+                        <div class="card-title">📋 基本信息</div>
+                        <div class="detail-table">
+                            <div class="detail-row">
+                                <span class="detail-key">路由ID</span>
+                                <span class="detail-val"><span class="tag">{{ detailRoute.routeId }}</span></span>
+                            </div>
+                            <div class="detail-row">
+                                <span class="detail-key">匹配路径</span>
+                                <span class="detail-val"><code>{{ detailRoute.path }}</code></span>
+                            </div>
+                            <div class="detail-row">
+                                <span class="detail-key">描述</span>
+                                <span class="detail-val">{{ detailRoute.description || '—' }}</span>
+                            </div>
+                            <div class="detail-row">
+                                <span class="detail-key">状态</span>
+                                <span class="detail-val">
+                                    <span class="badge" :class="detailRoute.enabled ? 'badge-success' : 'badge-disabled'">
+                                        {{ detailRoute.enabled ? '已启用' : '已禁用' }}
+                                    </span>
+                                </span>
+                            </div>
+                            <div class="detail-row">
+                                <span class="detail-key">创建时间</span>
+                                <span class="detail-val">{{ detailRoute.createTime }}</span>
+                            </div>
+                            <div class="detail-row">
+                                <span class="detail-key">更新时间</span>
+                                <span class="detail-val">{{ detailRoute.updateTime }}</span>
+                            </div>
                         </div>
                     </div>
 
                     <div class="card">
-                        <table class="table">
-                            <thead>
-                                <tr>
-                                    <th>路由ID</th>
-                                    <th>路径</th>
-                                    <th>状态</th>
-                                    <th>优先级</th>
-                                    <th>限流</th>
-                                    <th>熔断</th>
-                                    <th>认证</th>
-                                    <th>实例</th>
-                                    <th>操作</th>
-                                </tr>
-                            </thead>
-                            <tbody>
-                                <tr v-for="route in routes" :key="route.id">
-                                    <td><span class="tag">{{ route.routeId }}</span></td>
-                                    <td><code>{{ route.path }}</code></td>
-                                    <td>
-                                        <span class="badge" :class="route.enabled ? 'badge-success' : 'badge-disabled'" @click="toggleRoute(route)">
-                                            {{ route.enabled ? '启用' : '禁用' }}
-                                        </span>
-                                    </td>
-                                    <td>{{ route.sortOrder }}</td>
-                                    <td>{{ route.limitRate > 0 ? route.limitRate + '/s' : '—' }}</td>
-                                    <td>{{ route.circuitBreakerLimit }}%</td>
-                                    <td>
-                                        <span v-if="!route.authPaths || !route.authPaths.length" class="text-secondary">无</span>
-                                        <span v-else-if="route.authPaths.length === 1 && route.authPaths[0] === '*'" class="badge badge-warning">全路径</span>
-                                        <span v-else class="tag" :title="route.authPaths.join(', ')">{{ route.authPaths.length }}条</span>
-                                    </td>
-                                    <td>{{ route.instances?.length || 0 }}</td>
-                                    <td class="actions">
-                                        <button class="btn btn-sm" @click="openRouteDetail(route)">详情</button>
-                                        <button class="btn btn-sm" @click="openInstances(route)">实例</button>
-                                        <button class="btn btn-sm" @click="openRouteModal(route)">编辑</button>
-                                        <button class="btn btn-sm btn-danger" @click="deleteRoute(route)">删除</button>
-                                    </td>
-                                </tr>
-                            </tbody>
-                        </table>
-                        <div v-if="!routes.length" class="empty-state">暂无路由数据</div>
-
-                        <div class="pagination" v-if="routeTotal > routePageSize">
-                            <button class="btn btn-sm" :disabled="routePageNum <= 1" @click="routePageNum--; loadRoutes()">上一页</button>
-                            <span class="page-info">{{ routePageNum }} / {{ Math.ceil(routeTotal / routePageSize) }}</span>
-                            <button class="btn btn-sm" :disabled="routePageNum * routePageSize >= routeTotal" @click="routePageNum++; loadRoutes()">下一页</button>
+                        <div class="card-title">⚙️ 策略配置</div>
+                        <div class="detail-table">
+                            <div class="detail-row">
+                                <span class="detail-key">匹配优先级</span>
+                                <span class="detail-val"><strong>{{ detailRoute.sortOrder }}</strong>（越大越优先）</span>
+                            </div>
+                            <div class="detail-row">
+                                <span class="detail-key">限流阈值</span>
+                                <span class="detail-val"><strong>{{ detailRoute.limitRate > 0 ? detailRoute.limitRate + ' req/s' : '不限流' }}</strong></span>
+                            </div>
+                            <div class="detail-row">
+                                <span class="detail-key">熔断阈值</span>
+                                <span class="detail-val"><strong>{{ detailRoute.circuitBreakerLimit }}%</strong> 错误率</span>
+                            </div>
+                            <div class="detail-row">
+                                <span class="detail-key">认证路径</span>
+                                <span class="detail-val">
+                                    <template v-if="!detailRoute.authPaths || !detailRoute.authPaths.length">
+                                        <span class="text-secondary">不认证</span>
+                                    </template>
+                                    <template v-else>
+                                        <div class="tag-list">
+                                            <span class="tag" v-for="p in detailRoute.authPaths" :key="p">{{ p }}</span>
+                                            <span v-if="detailRoute.authMode === 'INLINE'" class="badge badge-info">INLINE</span>
+                                        </div>
+                                    </template>
+                                </span>
+                            </div>
+                            <div class="detail-row">
+                                <span class="detail-key">实例来源</span>
+                                <span class="detail-val">
+                                    <template v-if="detailRoute.discoveryServiceId">
+                                        <span class="badge badge-info">🕸 Nacos: {{ detailRoute.discoveryServiceId }}</span>
+                                        <span class="text-secondary">（静态实例作为兜底）</span>
+                                    </template>
+                                    <span v-else class="text-secondary">静态配置实例</span>
+                                </span>
+                            </div>
                         </div>
                     </div>
                 </div>
 
-                <!-- ======== 路由详情 ======== -->
-                <div v-if="page === 'routeDetail'">
-                    <div class="page-header">
-                        <h2>
-                            <a class="back-link" @click="page = 'routes'">← 路由管理</a>
-                            / {{ detailRoute?.routeId }}
-                        </h2>
-                        <div class="header-actions">
-                            <button class="btn" @click="openRouteModal(detailRoute)">编辑</button>
-                            <button class="btn" @click="openInstances(detailRoute)">管理实例</button>
-                        </div>
+                <!-- 实例卡片（静态实例列表） -->
+                <div class="card" style="margin-top: 20px;" v-if="detailRoute">
+                    <div class="card-title">🖥 静态实例 ({{ detailRoute.instances?.length || 0 }})
+                        <span v-if="detailRoute.discoveryServiceId" class="text-secondary" style="font-weight:400; margin-left: 8px;">
+                            该路由已绑定 Nacos，运行时实例以注册中心为准
+                        </span>
                     </div>
-
-                    <div class="detail-grid" v-if="detailRoute">
-                        <!-- 基本信息 -->
-                        <div class="card">
-                            <div class="card-title">📋 基本信息</div>
-                            <div class="detail-table">
-                                <div class="detail-row">
-                                    <span class="detail-key">路由ID</span>
-                                    <span class="detail-val"><span class="tag">{{ detailRoute.routeId }}</span></span>
-                                </div>
-                                <div class="detail-row">
-                                    <span class="detail-key">匹配路径</span>
-                                    <span class="detail-val"><code>{{ detailRoute.path }}</code></span>
-                                </div>
-                                <div class="detail-row">
-                                    <span class="detail-key">描述</span>
-                                    <span class="detail-val">{{ detailRoute.description || '—' }}</span>
-                                </div>
-                                <div class="detail-row">
-                                    <span class="detail-key">状态</span>
-                                    <span class="detail-val">
-                                        <span class="badge" :class="detailRoute.enabled ? 'badge-success' : 'badge-disabled'">
-                                            {{ detailRoute.enabled ? '已启用' : '已禁用' }}
-                                        </span>
-                                    </span>
-                                </div>
-                                <div class="detail-row">
-                                    <span class="detail-key">创建时间</span>
-                                    <span class="detail-val">{{ detailRoute.createTime }}</span>
-                                </div>
-                                <div class="detail-row">
-                                    <span class="detail-key">更新时间</span>
-                                    <span class="detail-val">{{ detailRoute.updateTime }}</span>
-                                </div>
+                    <div class="instance-cards" v-if="detailRoute.instances && detailRoute.instances.length">
+                        <div class="instance-card" v-for="inst in detailRoute.instances" :key="inst.id" :class="{ unhealthy: !inst.healthy }">
+                            <div class="inst-header">
+                                <span class="inst-id">{{ inst.instanceId }}</span>
+                                <span class="badge" :class="inst.healthy ? 'badge-success' : 'badge-danger'">
+                                    {{ inst.healthy ? '健康' : '不健康' }}
+                                </span>
                             </div>
-                        </div>
-
-                        <!-- 策略配置 -->
-                        <div class="card">
-                            <div class="card-title">⚙️ 策略配置</div>
-                            <div class="detail-table">
-                                <div class="detail-row">
-                                    <span class="detail-key">匹配优先级</span>
-                                    <span class="detail-val"><strong>{{ detailRoute.sortOrder }}</strong>（越大越优先）</span>
-                                </div>
-                                <div class="detail-row">
-                                    <span class="detail-key">限流阈值</span>
-                                    <span class="detail-val">
-                                        <strong>{{ detailRoute.limitRate > 0 ? detailRoute.limitRate + ' req/s' : '不限流' }}</strong>
-                                    </span>
-                                </div>
-                                <div class="detail-row">
-                                    <span class="detail-key">熔断阈值</span>
-                                    <span class="detail-val"><strong>{{ detailRoute.circuitBreakerLimit }}%</strong> 错误率</span>
-                                </div>
-                                <div class="detail-row">
-                                    <span class="detail-key">认证路径</span>
-                                    <span class="detail-val">
-                                        <template v-if="!detailRoute.authPaths || !detailRoute.authPaths.length">
-                                            <span class="text-secondary">不认证</span>
-                                        </template>
-                                        <template v-else-if="detailRoute.authPaths.length === 1 && detailRoute.authPaths[0] === '*'">
-                                            <span class="badge badge-warning">全部路径</span>
-                                        </template>
-                                        <template v-else>
-                                            <div class="tag-list">
-                                                <span class="tag" v-for="p in detailRoute.authPaths" :key="p">{{ p }}</span>
-                                            </div>
-                                        </template>
-                                    </span>
-                                </div>
+                            <div class="inst-body">
+                                <div class="inst-row"><span>地址</span><code>{{ inst.scheme }}://{{ inst.host }}:{{ inst.port }}</code></div>
+                                <div class="inst-row"><span>权重</span><strong>{{ inst.weight }}</strong></div>
                             </div>
                         </div>
                     </div>
+                    <div v-else class="empty-state">暂无静态实例</div>
+                </div>
+            </div>
 
-                    <!-- 实例列表 -->
-                    <div class="card" style="margin-top: 20px;" v-if="detailRoute">
-                        <div class="card-title">🖥 后端实例 ({{ detailRoute.instances?.length || 0 }})</div>
-                        <div class="instance-cards" v-if="detailRoute.instances && detailRoute.instances.length">
-                            <div class="instance-card" v-for="inst in detailRoute.instances" :key="inst.id" :class="{ unhealthy: !inst.healthy }">
-                                <div class="inst-header">
-                                    <span class="inst-id">{{ inst.instanceId }}</span>
-                                    <span class="badge" :class="inst.healthy ? 'badge-success' : 'badge-danger'">
+            <!-- ======== 实例管理 ======== -->
+            <div v-if="page === 'instances'">
+                <div class="page-header">
+                    <h2>
+                        <a class="back-link" @click="openRouteDetail(currentRoute)">← {{ currentRoute?.routeId }}</a>
+                        / 实例管理
+                    </h2>
+                    <button class="btn btn-primary" @click="openInstanceModal()">+ 新建实例</button>
+                </div>
+
+                <div class="card route-summary" v-if="currentRoute">
+                    <div class="summary-item"><span class="summary-key">路径</span><code>{{ currentRoute.path }}</code></div>
+                    <div class="summary-item"><span class="summary-key">限流</span>{{ currentRoute.limitRate > 0 ? currentRoute.limitRate + '/s' : '—' }}</div>
+                    <div class="summary-item"><span class="summary-key">熔断</span>{{ currentRoute.circuitBreakerLimit }}%</div>
+                    <div class="summary-item">
+                        <span class="summary-key">实例来源</span>
+                        <span v-if="currentRoute.discoveryServiceId" class="badge badge-info">🕸 {{ currentRoute.discoveryServiceId }}</span>
+                        <span v-else>静态</span>
+                    </div>
+                </div>
+
+                <div class="card" style="margin-top: 16px;">
+                    <table class="table">
+                        <thead>
+                            <tr><th>实例ID</th><th>地址</th><th>权重</th><th>协议</th><th>状态</th><th>操作</th></tr>
+                        </thead>
+                        <tbody>
+                            <tr v-for="inst in instances" :key="inst.id">
+                                <td><span class="tag">{{ inst.instanceId }}</span></td>
+                                <td><code>{{ inst.host }}:{{ inst.port }}</code></td>
+                                <td>{{ inst.weight }}</td>
+                                <td><span class="badge badge-info">{{ inst.scheme }}</span></td>
+                                <td>
+                                    <span class="badge" style="cursor:pointer" :class="inst.healthy ? 'badge-success' : 'badge-danger'" @click="toggleInstanceHealth(inst)">
                                         {{ inst.healthy ? '健康' : '不健康' }}
                                     </span>
-                                </div>
-                                <div class="inst-body">
-                                    <div class="inst-row"><span>地址</span><code>{{ inst.scheme }}://{{ inst.host }}:{{ inst.port }}</code></div>
-                                    <div class="inst-row"><span>权重</span><strong>{{ inst.weight }}</strong></div>
-                                </div>
-                            </div>
-                        </div>
-                        <div v-else class="empty-state">暂无实例</div>
+                                </td>
+                                <td class="actions">
+                                    <button class="btn btn-sm" @click="openInstanceModal(inst)">编辑</button>
+                                    <button class="btn btn-sm btn-danger" @click="deleteInstance(inst)">删除</button>
+                                </td>
+                            </tr>
+                        </tbody>
+                    </table>
+                    <div v-if="!instances.length" class="empty-state">暂无静态实例（绑定 Nacos 的路由无需手工维护实例）</div>
+                </div>
+            </div>
+
+            <!-- ======== 服务发现 ======== -->
+            <div v-if="page === 'discovery'">
+                <div class="page-header">
+                    <h2>服务发现</h2>
+                    <div class="header-actions">
+                        <span class="auto-refresh" :class="{ active: discoveryTimer }" @click="toggleDiscoveryRefresh">
+                            {{ discoveryTimer ? '⟳ 自动刷新' : '⟳ 手动' }}
+                        </span>
+                        <button class="btn" @click="loadDiscovery">🔄 刷新</button>
                     </div>
                 </div>
 
-                <!-- ======== 实例管理 ======== -->
-                <div v-if="page === 'instances'">
-                    <div class="page-header">
-                        <h2>
-                            <a class="back-link" @click="page = 'routes'">← 路由管理</a>
-                            / {{ currentRoute?.routeId }} 实例
-                        </h2>
-                        <button class="btn btn-primary" @click="openInstanceModal()">+ 新建实例</button>
-                    </div>
+                <div class="card route-summary" v-if="discoveryInfo.serverAddr">
+                    <div class="summary-item"><span class="summary-key">注册中心</span><code>{{ discoveryInfo.serverAddr }}</code></div>
+                    <div class="summary-item"><span class="summary-key">分组</span>{{ discoveryInfo.group || '—' }}</div>
+                    <div class="summary-item"><span class="summary-key">命名空间</span>{{ discoveryInfo.namespace || 'public' }}</div>
+                    <div class="summary-item"><span class="summary-key">服务数</span>{{ discoveryServices.length }}</div>
+                </div>
 
-                    <!-- 路由摘要 -->
-                    <div class="card route-summary" v-if="currentRoute">
-                        <div class="summary-item"><span class="summary-key">路径</span><code>{{ currentRoute.path }}</code></div>
-                        <div class="summary-item"><span class="summary-key">限流</span>{{ currentRoute.limitRate > 0 ? currentRoute.limitRate + '/s' : '—' }}</div>
-                        <div class="summary-item"><span class="summary-key">熔断</span>{{ currentRoute.circuitBreakerLimit }}%</div>
-                        <div class="summary-item"><span class="summary-key">优先级</span>{{ currentRoute.sortOrder }}</div>
-                    </div>
-
-                    <div class="card" style="margin-top: 16px;">
-                        <table class="table">
-                            <thead>
-                                <tr>
-                                    <th>实例ID</th>
-                                    <th>地址</th>
-                                    <th>权重</th>
-                                    <th>协议</th>
-                                    <th>状态</th>
-                                    <th>操作</th>
-                                </tr>
-                            </thead>
-                            <tbody>
-                                <tr v-for="inst in instances" :key="inst.id">
-                                    <td><span class="tag">{{ inst.instanceId }}</span></td>
-                                    <td><code>{{ inst.host }}:{{ inst.port }}</code></td>
-                                    <td>{{ inst.weight }}</td>
-                                    <td><span class="badge badge-info">{{ inst.scheme }}</span></td>
-                                    <td>
-                                        <span class="badge" :class="inst.healthy ? 'badge-success' : 'badge-danger'" @click="toggleInstanceHealth(inst)">
-                                            {{ inst.healthy ? '健康' : '不健康' }}
+                <div class="card" style="margin-top: 16px;">
+                    <table class="table">
+                        <thead>
+                            <tr><th>服务名</th><th>实例数</th><th>健康实例</th><th>实例明细</th><th>操作</th></tr>
+                        </thead>
+                        <tbody>
+                            <tr v-for="svc in discoveryServices" :key="svc.service">
+                                <td><span class="tag">{{ svc.service }}</span></td>
+                                <td>{{ svc.totalCount }}</td>
+                                <td>
+                                    <span class="badge" :class="svc.healthyCount > 0 ? 'badge-success' : 'badge-danger'">
+                                        {{ svc.healthyCount }}/{{ svc.totalCount }}
+                                    </span>
+                                </td>
+                                <td>
+                                    <div class="tag-list">
+                                        <span class="tag" v-for="inst in svc.instances" :key="inst.instanceId"
+                                              :class="{ 'text-danger': !inst.healthy }">
+                                            {{ inst.host }}:{{ inst.port }} ⚗{{ inst.weight }}
                                         </span>
-                                    </td>
-                                    <td class="actions">
-                                        <button class="btn btn-sm" @click="openInstanceModal(inst)">编辑</button>
-                                        <button class="btn btn-sm btn-danger" @click="deleteInstance(inst)">删除</button>
-                                    </td>
-                                </tr>
-                            </tbody>
-                        </table>
-                        <div v-if="!instances.length" class="empty-state">暂无实例，请添加后端服务实例</div>
-                    </div>
+                                    </div>
+                                </td>
+                                <td class="actions">
+                                    <button class="btn btn-sm" @click="bindService(svc)">绑定到新路由</button>
+                                </td>
+                            </tr>
+                        </tbody>
+                    </table>
+                    <div v-if="!discoveryServices.length" class="empty-state">Nacos 中暂无注册服务，或注册中心不可达</div>
+                </div>
+            </div>
+
+            <!-- ======== 用户管理 ======== -->
+            <div v-if="page === 'users'">
+                <div class="page-header">
+                    <h2>用户管理</h2>
+                    <button class="btn btn-primary" @click="openUserModal()">+ 新建用户</button>
                 </div>
 
-                <!-- ======== 用户管理 ======== -->
-                <div v-if="page === 'users'">
-                    <div class="page-header">
-                        <h2>用户管理</h2>
-                        <button class="btn btn-primary" @click="openUserModal()">+ 新建用户</button>
-                    </div>
-
-                    <div class="card">
-                        <table class="table">
-                            <thead>
-                                <tr>
-                                    <th>ID</th>
-                                    <th>用户名</th>
-                                    <th>创建时间</th>
-                                    <th>操作</th>
-                                </tr>
-                            </thead>
-                            <tbody>
-                                <tr v-for="u in users" :key="u.id">
-                                    <td>{{ u.id }}</td>
-                                    <td>
-                                        <span class="tag">{{ u.username }}</span>
-                                        <span v-if="u.username === currentUser" class="badge badge-info" style="margin-left: 6px;">当前</span>
-                                    </td>
-                                    <td>{{ u.createTime }}</td>
-                                    <td class="actions">
-                                        <button class="btn btn-sm" @click="openPasswordModal(u)">改密</button>
-                                        <button class="btn btn-sm btn-danger" @click="deleteUser(u)">删除</button>
-                                    </td>
-                                </tr>
-                            </tbody>
-                        </table>
-                        <div v-if="!users.length" class="empty-state">暂无用户</div>
-                    </div>
+                <div class="card">
+                    <table class="table">
+                        <thead>
+                            <tr><th>ID</th><th>用户名</th><th>创建时间</th><th>操作</th></tr>
+                        </thead>
+                        <tbody>
+                            <tr v-for="u in users" :key="u.id">
+                                <td>{{ u.id }}</td>
+                                <td>
+                                    <span class="tag">{{ u.username }}</span>
+                                    <span v-if="u.username === currentUser" class="badge badge-info" style="margin-left: 6px;">当前</span>
+                                </td>
+                                <td>{{ u.createTime }}</td>
+                                <td class="actions">
+                                    <button class="btn btn-sm" @click="openPasswordModal(u)">改密</button>
+                                    <button class="btn btn-sm btn-danger" :disabled="u.username === currentUser" @click="deleteUser(u)">删除</button>
+                                </td>
+                            </tr>
+                        </tbody>
+                    </table>
+                    <div v-if="!users.length" class="empty-state">暂无用户</div>
                 </div>
-            </main>
+            </div>
+        </main>
 
-            <!-- ==================== 弹窗 ==================== -->
+        <!-- ==================== 弹窗 ==================== -->
 
-            <!-- 路由弹窗 -->
-            <div class="modal-overlay" v-if="showRouteModal" @click.self="showRouteModal = false">
+        <!-- 路由弹窗 -->
+        <div class="modal-overlay" v-if="showRouteModal" @click.self="showRouteModal = false">
             <div class="modal">
                 <div class="modal-header">
                     <h3>{{ editingRoute ? '编辑路由' : '新建路由' }}</h3>
@@ -433,7 +485,8 @@
                 <div class="modal-body">
                     <div class="form-group">
                         <label>路由ID</label>
-                        <input class="input" v-model="routeForm.routeId" placeholder="如 user-service">
+                        <input class="input" v-model="routeForm.routeId" placeholder="如 user-service" :disabled="!!editingRoute">
+                        <span class="form-hint">路由ID 创建后不可修改（作为发布标识）</span>
                     </div>
                     <div class="form-group">
                         <label>匹配路径</label>
@@ -459,8 +512,21 @@
                         <span class="form-hint">留空不认证，输入 * 全路径认证，多路径用逗号分隔</span>
                     </div>
                     <div class="form-group">
-                        <label>描述</label>
-                        <input class="input" v-model="routeForm.description" placeholder="路由描述（可选）">
+                        <label>认证模式</label>
+                        <select class="input" v-model="routeForm.authMode">
+                            <option value="PASS_THROUGH">PASS_THROUGH — 网关验签并透传令牌</option>
+                            <option value="INLINE">INLINE — 网关解析令牌并注入 X-User-Id 等请求头</option>
+                        </select>
+                    </div>
+                    <div class="form-group">
+                        <label>服务发现绑定（Nacos）</label>
+                        <select class="input" v-model="routeForm.discoveryServiceId">
+                            <option value="">不绑定（静态实例）</option>
+                            <option v-for="svc in discoveryServices" :key="svc.service" :value="svc.service">
+                                {{ svc.service }}（{{ svc.healthyCount }}/{{ svc.totalCount }} 健康）
+                            </option>
+                        </select>
+                        <span class="form-hint">绑定后运行时实例由 Nacos 提供，下方静态实例仅作兜底</span>
                     </div>
                     <div class="form-group">
                         <label class="checkbox-label">
@@ -470,13 +536,13 @@
                 </div>
                 <div class="modal-footer">
                     <button class="btn" @click="showRouteModal = false">取消</button>
-                    <button class="btn btn-primary" @click="saveRoute">保存</button>
+                    <button class="btn btn-primary" @click="saveRoute">保存并发布</button>
                 </div>
             </div>
         </div>
 
-            <!-- 实例弹窗 -->
-            <div class="modal-overlay" v-if="showInstanceModal" @click.self="showInstanceModal = false">
+        <!-- 实例弹窗 -->
+        <div class="modal-overlay" v-if="showInstanceModal" @click.self="showInstanceModal = false">
             <div class="modal">
                 <div class="modal-header">
                     <h3>{{ editingInstance ? '编辑实例' : '新建实例' }}</h3>
@@ -518,13 +584,13 @@
                 </div>
                 <div class="modal-footer">
                     <button class="btn" @click="showInstanceModal = false">取消</button>
-                    <button class="btn btn-primary" @click="saveInstance">保存</button>
+                    <button class="btn btn-primary" @click="saveInstance">保存并发布</button>
                 </div>
             </div>
         </div>
 
-            <!-- 新建用户弹窗 -->
-            <div class="modal-overlay" v-if="showUserModal" @click.self="showUserModal = false">
+        <!-- 新建用户弹窗 -->
+        <div class="modal-overlay" v-if="showUserModal" @click.self="showUserModal = false">
             <div class="modal">
                 <div class="modal-header">
                     <h3>新建用户</h3>
@@ -547,8 +613,8 @@
             </div>
         </div>
 
-            <!-- 修改密码弹窗 -->
-            <div class="modal-overlay" v-if="showPasswordModal" @click.self="showPasswordModal = false">
+        <!-- 修改密码弹窗 -->
+        <div class="modal-overlay" v-if="showPasswordModal" @click.self="showPasswordModal = false">
             <div class="modal">
                 <div class="modal-header">
                     <h3>修改密码 — {{ passwordForm.username }}</h3>
@@ -571,12 +637,12 @@
             </div>
         </div>
 
-            <!-- Toast -->
-            <div class="toast" :class="'toast-' + toast.type" v-if="toast.show">{{ toast.message }}</div>
-        </template>
+        <!-- Toast -->
+        <div class="toast" :class="'toast-' + toast.type" v-if="toast.show">{{ toast.message }}</div>
     </div>
+</div>
 
-    <script src="https://unpkg.com/vue@3/dist/vue.global.prod.js"></script>
-    <script src="app.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/vue@3.4.27/dist/vue.global.prod.js"></script>
+<script src="app.js"></script>
 </body>
 </html>

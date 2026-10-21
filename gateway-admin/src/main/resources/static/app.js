@@ -1,481 +1,507 @@
-const { createApp, ref, reactive, onMounted, onUnmounted, watch } = Vue;
+/**
+ * GateWave Admin — Vue 3 SPA（全新实现）
+ *
+ * 数据流：
+ * - 登录换取 JWT，存 localStorage，后续请求自动携带 Authorization
+ * - 所有列表型页面进入时加载、变更后立即重载（无需手动刷新页面）
+ * - 仪表盘 / 服务发现支持自动刷新开关
+ * - 路由/实例的保存操作自动触发"发布"，保证 Redis 中的网关配置即时生效
+ */
 
-const BASE = '/api/admin';
-const AUTH_BASE = '/api/auth';
+const { createApp, ref, reactive } = Vue;
+
+const TOKEN_KEY = 'gw_admin_token';
+const USER_KEY = 'gw_admin_user';
 
 createApp({
     setup() {
-        // ==================== Auth ====================
-        const loggedIn = ref(false);
-        const currentUser = ref('');
-        const token = ref(localStorage.getItem('token') || '');
-        const loginForm = reactive({ username: '', password: '' });
-        const loginError = ref('');
+        // ==================== 公共：toast ====================
+        const toast = reactive({ show: false, type: 'success', message: '' });
+        let toastTimer = null;
+        function notify(message, type = 'success') {
+            toast.show = true;
+            toast.type = type;
+            toast.message = message;
+            clearTimeout(toastTimer);
+            toastTimer = setTimeout(() => { toast.show = false; }, 2600);
+        }
+
+        // ==================== 公共：API 封装 ====================
+        function headers(json) {
+            const h = { 'Authorization': 'Bearer ' + (localStorage.getItem(TOKEN_KEY) || '') };
+            if (json) h['Content-Type'] = 'application/json';
+            return h;
+        }
+
+        async function api(path, { method = 'GET', body } = {}) {
+            const res = await fetch(path, {
+                method,
+                headers: headers(!!body),
+                body: body !== undefined ? JSON.stringify(body) : undefined,
+            });
+            let payload = null;
+            try { payload = await res.json(); } catch { /* 非 JSON 响应 */ }
+
+            if (res.status === 401 && !path.startsWith('/api/auth/login')) {
+                forceLogout('登录已过期，请重新登录');
+                throw new Error('未授权');
+            }
+            const message = payload?.message || `请求失败（HTTP ${res.status}）`;
+            if (!res.ok) throw new Error(message);
+            if (!payload || payload.code !== 200) throw new Error(message);
+            return payload.data;
+        }
+
+        function fmtPct(v) {
+            return (v ?? 0).toFixed(2) + '%';
+        }
+
+        // ==================== 页面路由 ====================
+        const page = ref('dashboard');
+
+        function go(next) {
+            page.value = next;
+            stopTimers();
+            switch (next) {
+                case 'dashboard': startDashboardRefresh(true); break;
+                case 'routes': loadRoutes().catch(() => {}); break;
+                case 'discovery': startDiscoveryRefresh(true); break;
+                case 'users': loadUsers().catch(() => {}); break;
+            }
+        }
+
+        function stopTimers() {
+            if (dashboardTimerId) { clearInterval(dashboardTimerId); dashboardTimerId = null; }
+            if (discoveryTimerId) { clearInterval(discoveryTimerId); discoveryTimerId = null; }
+        }
+
+        // ==================== 登录 ====================
+        const token = ref(localStorage.getItem(TOKEN_KEY) || '');
+        const currentUser = ref(localStorage.getItem(USER_KEY) || '');
+        const loggedIn = ref(!!token.value);
+        const loginForm = reactive({ username: 'admin', password: '' });
         const loginLoading = ref(false);
+        const loginError = ref('');
 
         async function doLogin() {
             loginError.value = '';
             loginLoading.value = true;
             try {
-                const resp = await fetch(AUTH_BASE + '/login', {
+                const data = await api('/api/auth/login', {
                     method: 'POST',
-                    headers: { 'Content-Type': 'application/json' },
-                    body: JSON.stringify(loginForm)
+                    body: { username: loginForm.username.trim(), password: loginForm.password },
                 });
-                const data = await resp.json();
-                if (data.code === 200) {
-                    token.value = data.data.token;
-                    currentUser.value = data.data.username;
-                    localStorage.setItem('token', token.value);
-                    localStorage.setItem('username', currentUser.value);
-                    loggedIn.value = true;
-                    loginForm.password = '';
-                    initDashboard();
-                } else {
-                    loginError.value = data.message || '登录失败';
-                }
+                token.value = data.token;
+                currentUser.value = data.username;
+                localStorage.setItem(TOKEN_KEY, data.token);
+                localStorage.setItem(USER_KEY, data.username);
+                loggedIn.value = true;
+                loginForm.password = '';
+                notify('登录成功');
+                go('dashboard');
             } catch (e) {
-                loginError.value = '网络错误';
+                loginError.value = e.message || '登录失败';
             } finally {
                 loginLoading.value = false;
             }
         }
 
-        function doLogout() {
+        function forceLogout(message) {
+            loggedIn.value = false;
             token.value = '';
             currentUser.value = '';
+            localStorage.removeItem(TOKEN_KEY);
+            localStorage.removeItem(USER_KEY);
+            stopTimers();
+            if (message) notify(message, 'error');
+        }
+
+        function doLogout() {
+            stopTimers();
             loggedIn.value = false;
-            localStorage.removeItem('token');
-            localStorage.removeItem('username');
+            token.value = '';
+            currentUser.value = '';
+            localStorage.removeItem(TOKEN_KEY);
+            localStorage.removeItem(USER_KEY);
         }
 
-        async function checkAuth() {
-            if (!token.value) return;
-            try {
-                const resp = await fetch(AUTH_BASE + '/me', {
-                    headers: { 'Authorization': 'Bearer ' + token.value }
-                });
-                const data = await resp.json();
-                if (data.code === 200) {
-                    loggedIn.value = true;
-                    currentUser.value = data.data.username;
-                    return;
-                }
-            } catch (e) {}
-            doLogout();
-        }
-
-        // ==================== State ====================
-        const page = ref('dashboard');
+        // ==================== 仪表盘 ====================
         const overview = ref({});
-        const metrics = ref({ global: null, routes: [] });
+        const metrics = ref({ global: {}, routes: [] });
+        let dashboardTimerId = null;
+
+        async function loadDashboard() {
+            const [ov, mt] = await Promise.all([
+                api('/api/admin/dashboard/overview'),
+                api('/api/admin/metrics'),
+            ]);
+            overview.value = ov || {};
+            metrics.value = mt && (mt.global || mt.routes) ? mt : { global: {}, routes: [] };
+        }
+
+        function startDashboardRefresh(immediate = false) {
+            if (immediate) loadDashboard().catch(() => {});
+            if (dashboardTimerId) return;
+            dashboardTimerId = setInterval(() => loadDashboard().catch(() => {}), 10000);
+        }
+
+        function toggleDashboardRefresh() {
+            if (dashboardTimerId) {
+                clearInterval(dashboardTimerId);
+                dashboardTimerId = null;
+            } else if (page.value === 'dashboard') {
+                startDashboardRefresh(true);
+            }
+        }
+
+        async function publishRoutes() {
+            try {
+                await api('/api/admin/routes/publish', { method: 'POST' });
+                notify('路由配置已发布到网关');
+                if (page.value === 'dashboard') loadDashboard().catch(() => {});
+            } catch { /* 失败提示已在 api 中弹出 */ }
+        }
+
+        // ==================== 路由管理 ====================
         const routes = ref([]);
         const routeTotal = ref(0);
         const routePageNum = ref(1);
         const routePageSize = ref(10);
-        const searchRouteId = ref('');
-        const currentRoute = ref(null);
+        const routeSearch = ref('');
+        const routeEnabledFilter = ref('');
         const detailRoute = ref(null);
-        const instances = ref([]);
-        const showRouteModal = ref(false);
-        const showInstanceModal = ref(false);
-        const editingRoute = ref(null);
-        const editingInstance = ref(null);
-        const autoRefresh = ref(false);
-        let refreshTimer = null;
 
-        const routeForm = reactive({
-            routeId: '', path: '', enabled: true, sortOrder: 0,
-            limitRate: 0, circuitBreakerLimit: 50, authPathsStr: '', description: ''
-        });
-        const instanceForm = reactive({
-            instanceId: '', host: '127.0.0.1', port: 8080,
-            weight: 100, healthy: true, scheme: 'http'
-        });
-        const toast = reactive({ show: false, message: '', type: 'success' });
-        let toastTimer = null;
-
-        // ==================== Users ====================
-        const users = ref([]);
-        const showUserModal = ref(false);
-        const showPasswordModal = ref(false);
-        const userForm = reactive({ username: '', password: '' });
-        const passwordForm = reactive({ id: null, username: '', oldPassword: '', newPassword: '' });
-
-        // ==================== Utils ====================
-        function showToast(message, type = 'success') {
-            toast.message = message;
-            toast.type = type;
-            toast.show = true;
-            clearTimeout(toastTimer);
-            toastTimer = setTimeout(() => { toast.show = false; }, 2500);
-        }
-
-        async function request(url, options = {}) {
-            try {
-                const resp = await fetch(BASE + url, {
-                    headers: {
-                        'Content-Type': 'application/json',
-                        'Authorization': 'Bearer ' + token.value
-                    },
-                    ...options
-                });
-                if (resp.status === 401) {
-                    doLogout();
-                    showToast('登录已过期，请重新登录', 'error');
-                    return null;
-                }
-                const data = await resp.json();
-                if (data.code !== 200) {
-                    showToast(data.message || '操作失败', 'error');
-                    return null;
-                }
-                return data.data;
-            } catch (e) {
-                showToast('网络错误: ' + e.message, 'error');
-                return null;
-            }
-        }
-
-        async function authRequest(url, options = {}) {
-            try {
-                const resp = await fetch(AUTH_BASE + url, {
-                    headers: {
-                        'Content-Type': 'application/json',
-                        'Authorization': 'Bearer ' + token.value
-                    },
-                    ...options
-                });
-                if (resp.status === 401) {
-                    doLogout();
-                    showToast('登录已过期，请重新登录', 'error');
-                    return null;
-                }
-                const data = await resp.json();
-                if (data.code !== 200) {
-                    showToast(data.message || '操作失败', 'error');
-                    return null;
-                }
-                return data.data;
-            } catch (e) {
-                showToast('网络错误: ' + e.message, 'error');
-                return null;
-            }
-        }
-
-        function metricsCardClass(type) {
-            if (type === 'error') {
-                const rate = metrics.value?.global?.errorRate || 0;
-                if (rate > 10) return 'stat-card-danger';
-                if (rate > 5) return 'stat-card-warning';
-            }
-            return '';
-        }
-
-        // ==================== Dashboard ====================
-        async function loadOverview() {
-            const data = await request('/dashboard/overview');
-            if (data) overview.value = data;
-        }
-
-        async function loadMetrics() {
-            const data = await request('/metrics');
-            if (data) metrics.value = data;
-        }
-
-        async function publishRoutes() {
-            const data = await request('/routes/publish', { method: 'POST' });
-            if (data !== null) {
-                showToast('路由已发布到网关');
-                loadMetrics();
-            }
-        }
-
-        function toggleAutoRefresh() {
-            autoRefresh.value = !autoRefresh.value;
-            if (autoRefresh.value) {
-                refreshTimer = setInterval(() => {
-                    if (page.value === 'dashboard') {
-                        loadOverview();
-                        loadMetrics();
-                    }
-                }, 30000);
-            } else {
-                clearInterval(refreshTimer);
-            }
-        }
-
-        // ==================== Routes ====================
         async function loadRoutes() {
             const params = new URLSearchParams({
-                pageNum: routePageNum.value,
-                pageSize: routePageSize.value
+                pageNum: String(routePageNum.value),
+                pageSize: String(routePageSize.value),
             });
-            if (searchRouteId.value) params.append('routeId', searchRouteId.value);
-            const data = await request('/routes?' + params);
-            if (data) {
-                routes.value = data.records;
-                routeTotal.value = data.total;
-            }
+            if (routeSearch.value.trim()) params.set('routeId', routeSearch.value.trim());
+            if (routeEnabledFilter.value !== '') params.set('enabled', routeEnabledFilter.value);
+
+            const data = await api('/api/admin/routes?' + params.toString());
+            routes.value = data.records || [];
+            routeTotal.value = data.total || 0;
         }
 
-        function openRouteModal(route = null) {
+        function reloadRoutes() {
+            routePageNum.value = 1;
+            loadRoutes().catch(() => {});
+        }
+
+        async function toggleRoute(route) {
+            try {
+                await api(`/api/admin/routes/${route.id}/toggle?enabled=${!route.enabled}`, { method: 'PATCH' });
+                notify(`路由 ${route.routeId} 已${route.enabled ? '禁用' : '启用'}`);
+                api('/api/admin/routes/publish', { method: 'POST' }).catch(() => {});
+                if (page.value === 'routeDetail' && detailRoute.value?.id === route.id) {
+                    detailRoute.value = await api(`/api/admin/routes/${route.id}`);
+                } else {
+                    await loadRoutes();
+                }
+            } catch { /* 失败提示已在 api 中弹出 */ }
+        }
+
+        async function deleteRoute(route) {
+            if (!confirm(`确认删除路由 ${route.routeId}？其静态实例将一并删除。`)) return;
+            try {
+                await api(`/api/admin/routes/${route.id}`, { method: 'DELETE' });
+                notify(`路由 ${route.routeId} 已删除`);
+                api('/api/admin/routes/publish', { method: 'POST' }).catch(() => {});
+                await loadRoutes();
+            } catch { /* 失败提示已在 api 中弹出 */ }
+        }
+
+        async function openRouteDetail(route) {
+            try {
+                detailRoute.value = await api(`/api/admin/routes/${route.id}`);
+                page.value = 'routeDetail';
+                stopTimers();
+            } catch { /* 失败提示已在 api 中弹出 */ }
+        }
+
+        // ---------- 路由编辑弹窗 ----------
+        const showRouteModal = ref(false);
+        const editingRoute = ref(null);
+        const routeForm = reactive({
+            routeId: '', path: '', enabled: true, sortOrder: 0, limitRate: 0,
+            circuitBreakerLimit: 50, authPathsStr: '', authMode: 'PASS_THROUGH',
+            discoveryServiceId: '', description: '',
+        });
+
+        async function openRouteModal(route = null) {
             editingRoute.value = route;
-            if (route) {
-                routeForm.routeId = route.routeId;
-                routeForm.path = route.path;
-                routeForm.enabled = route.enabled;
-                routeForm.sortOrder = route.sortOrder;
-                routeForm.limitRate = route.limitRate;
-                routeForm.circuitBreakerLimit = route.circuitBreakerLimit;
-                routeForm.authPathsStr = route.authPaths ? route.authPaths.join(', ') : '';
-                routeForm.description = route.description || '';
-            } else {
-                routeForm.routeId = '';
-                routeForm.path = '';
-                routeForm.enabled = true;
-                routeForm.sortOrder = 0;
-                routeForm.limitRate = 0;
-                routeForm.circuitBreakerLimit = 50;
-                routeForm.authPathsStr = '';
-                routeForm.description = '';
-            }
+            // 服务发现列表供绑定下拉框使用
+            loadDiscoveryServices().catch(() => {});
+            Object.assign(routeForm, {
+                routeId: route?.routeId ?? '',
+                path: route?.path ?? '',
+                enabled: route?.enabled ?? true,
+                sortOrder: route?.sortOrder ?? 0,
+                limitRate: route?.limitRate ?? 0,
+                circuitBreakerLimit: route?.circuitBreakerLimit ?? 50,
+                authPathsStr: route?.authPaths?.join(',') ?? '',
+                authMode: route?.authMode ?? 'PASS_THROUGH',
+                discoveryServiceId: route?.discoveryServiceId ?? '',
+                description: route?.description ?? '',
+            });
             showRouteModal.value = true;
+        }
+
+        function parseAuthPaths(str) {
+            const list = (str || '').split(',').map(s => s.trim()).filter(Boolean);
+            return list.length ? list : null;
         }
 
         async function saveRoute() {
             const payload = {
-                routeId: routeForm.routeId, path: routeForm.path, enabled: routeForm.enabled,
-                sortOrder: routeForm.sortOrder, limitRate: routeForm.limitRate,
-                circuitBreakerLimit: routeForm.circuitBreakerLimit, description: routeForm.description
+                routeId: routeForm.routeId.trim(),
+                path: routeForm.path.trim(),
+                enabled: routeForm.enabled,
+                sortOrder: routeForm.sortOrder ?? 0,
+                limitRate: routeForm.limitRate ?? 0,
+                circuitBreakerLimit: routeForm.circuitBreakerLimit ?? 50,
+                authPaths: parseAuthPaths(routeForm.authPathsStr),
+                authMode: routeForm.authMode,
+                discoveryServiceId: routeForm.discoveryServiceId || null,
+                description: routeForm.description || null,
             };
-            if (routeForm.authPathsStr && routeForm.authPathsStr.trim()) {
-                payload.authPaths = routeForm.authPathsStr.split(',').map(s => s.trim()).filter(Boolean);
-            } else {
-                payload.authPaths = null;
-            }
 
-            let result;
-            if (editingRoute.value) {
-                result = await request('/routes/' + editingRoute.value.id, { method: 'PUT', body: JSON.stringify(payload) });
-            } else {
-                result = await request('/routes', { method: 'POST', body: JSON.stringify(payload) });
-            }
-            if (result !== null) {
-                showToast(editingRoute.value ? '路由已更新' : '路由已创建');
+            try {
+                let saved;
+                if (editingRoute.value) {
+                    saved = await api(`/api/admin/routes/${editingRoute.value.id}`, { method: 'PUT', body: payload });
+                    notify(`路由 ${payload.routeId} 已更新`);
+                } else {
+                    saved = await api('/api/admin/routes', { method: 'POST', body: payload });
+                    notify(`路由 ${payload.routeId} 已创建`);
+                }
                 showRouteModal.value = false;
-                loadRoutes();
-                loadOverview();
-            }
+                // 保存即发布，保证网关尽快生效
+                api('/api/admin/routes/publish', { method: 'POST' }).catch(() => {});
+                // 依据当前所在页面刷新对应数据
+                if (page.value === 'routeDetail' && editingRoute.value) {
+                    detailRoute.value = saved;
+                }
+                await loadRoutes();
+            } catch { /* 失败提示已在 api 中弹出 */ }
         }
 
-        async function deleteRoute(route) {
-            if (!confirm(`确定删除路由 "${route.routeId}" 及其所有实例？`)) return;
-            const data = await request('/routes/' + route.id, { method: 'DELETE' });
-            if (data !== null) {
-                showToast('路由已删除');
-                loadRoutes();
-                loadOverview();
-            }
-        }
-
-        async function toggleRoute(route) {
-            const enabled = !route.enabled;
-            const data = await request(`/routes/${route.id}/toggle?enabled=${enabled}`, { method: 'PATCH' });
-            if (data !== null) {
-                showToast(enabled ? '路由已启用' : '路由已禁用');
-                route.enabled = enabled;
-            }
-        }
-
-        async function openRouteDetail(route) {
-            const data = await request('/routes/' + route.id);
-            if (data) {
-                detailRoute.value = data;
-                page.value = 'routeDetail';
-            }
-        }
-
-        // ==================== Instances ====================
-        async function openInstances(route) {
-            currentRoute.value = route;
-            page.value = 'instances';
-            await loadInstances();
-        }
+        // ==================== 实例管理 ====================
+        const currentRoute = ref(null);
+        const instances = ref([]);
+        const showInstanceModal = ref(false);
+        const editingInstance = ref(null);
+        const instanceForm = reactive({
+            instanceId: '', host: '127.0.0.1', port: 8080, weight: 100, scheme: 'http', healthy: true,
+        });
 
         async function loadInstances() {
             if (!currentRoute.value) return;
-            const data = await request(`/routes/${currentRoute.value.routeId}/instances`);
-            if (data) instances.value = data;
+            instances.value = (await api(`/api/admin/routes/${currentRoute.value.routeId}/instances`)) || [];
         }
 
-        function openInstanceModal(inst = null) {
+        async function openInstances(route) {
+            try {
+                currentRoute.value = await api(`/api/admin/routes/${route.id}`);
+                page.value = 'instances';
+                stopTimers();
+                await loadInstances();
+            } catch { /* 失败提示已在 api 中弹出 */ }
+        }
+
+        async function toggleInstanceHealth(inst) {
+            try {
+                await api(`/api/admin/instances/${inst.id}/health?healthy=${!inst.healthy}`, { method: 'PATCH' });
+                notify(`实例 ${inst.instanceId} 已切换为${inst.healthy ? '不健康' : '健康'}`);
+                api('/api/admin/routes/publish', { method: 'POST' }).catch(() => {});
+                await loadInstances();
+            } catch { /* 失败提示已在 api 中弹出 */ }
+        }
+
+        async function deleteInstance(inst) {
+            if (!confirm(`确认删除实例 ${inst.instanceId}？`)) return;
+            try {
+                await api(`/api/admin/instances/${inst.id}`, { method: 'DELETE' });
+                notify(`实例 ${inst.instanceId} 已删除`);
+                api('/api/admin/routes/publish', { method: 'POST' }).catch(() => {});
+                await loadInstances();
+            } catch { /* 失败提示已在 api 中弹出 */ }
+        }
+
+        async function openInstanceModal(inst = null) {
             editingInstance.value = inst;
-            if (inst) {
-                instanceForm.instanceId = inst.instanceId;
-                instanceForm.host = inst.host;
-                instanceForm.port = inst.port;
-                instanceForm.weight = inst.weight;
-                instanceForm.healthy = inst.healthy;
-                instanceForm.scheme = inst.scheme;
-            } else {
-                instanceForm.instanceId = '';
-                instanceForm.host = '127.0.0.1';
-                instanceForm.port = 8080;
-                instanceForm.weight = 100;
-                instanceForm.healthy = true;
-                instanceForm.scheme = 'http';
-            }
+            Object.assign(instanceForm, {
+                instanceId: inst?.instanceId ?? '',
+                host: inst?.host ?? '127.0.0.1',
+                port: inst?.port ?? 8080,
+                weight: inst?.weight ?? 100,
+                scheme: inst?.scheme ?? 'http',
+                healthy: inst?.healthy ?? true,
+            });
             showInstanceModal.value = true;
         }
 
         async function saveInstance() {
             const payload = {
                 routeId: currentRoute.value.routeId,
-                instanceId: instanceForm.instanceId, host: instanceForm.host,
-                port: instanceForm.port, weight: instanceForm.weight,
-                healthy: instanceForm.healthy, scheme: instanceForm.scheme
+                instanceId: instanceForm.instanceId.trim(),
+                host: instanceForm.host.trim(),
+                port: Number(instanceForm.port) || 0,
+                weight: Number(instanceForm.weight) || 100,
+                scheme: instanceForm.scheme,
+                healthy: instanceForm.healthy,
             };
-            let result;
-            if (editingInstance.value) {
-                result = await request('/instances/' + editingInstance.value.id, { method: 'PUT', body: JSON.stringify(payload) });
-            } else {
-                result = await request('/instances', { method: 'POST', body: JSON.stringify(payload) });
-            }
-            if (result !== null) {
-                showToast(editingInstance.value ? '实例已更新' : '实例已创建');
+            try {
+                if (editingInstance.value) {
+                    await api(`/api/admin/instances/${editingInstance.value.id}`, { method: 'PUT', body: payload });
+                    notify(`实例 ${payload.instanceId} 已更新`);
+                } else {
+                    await api('/api/admin/instances', { method: 'POST', body: payload });
+                    notify(`实例 ${payload.instanceId} 已创建`);
+                }
                 showInstanceModal.value = false;
-                loadInstances();
-                loadOverview();
+                api('/api/admin/routes/publish', { method: 'POST' }).catch(() => {});
+                await loadInstances();
+            } catch { /* 失败提示已在 api 中弹出 */ }
+        }
+
+        // ==================== 服务发现 ====================
+        const discoveryInfo = ref({});
+        const discoveryServices = ref([]);
+        let discoveryTimerId = null;
+
+        async function loadDiscoveryServices() {
+            discoveryServices.value = (await api('/api/admin/discovery/services')) || [];
+        }
+
+        async function loadDiscovery() {
+            try {
+                const [info, services] = await Promise.all([
+                    api('/api/admin/discovery/info'),
+                    api('/api/admin/discovery/services'),
+                ]);
+                discoveryInfo.value = info || {};
+                discoveryServices.value = services || [];
+            } catch { /* 失败提示已在 api 中弹出 */ }
+        }
+
+        function startDiscoveryRefresh(immediate = false) {
+            if (immediate) loadDiscovery().catch(() => {});
+            if (discoveryTimerId) return;
+            discoveryTimerId = setInterval(() => loadDiscovery().catch(() => {}), 10000);
+        }
+
+        function toggleDiscoveryRefresh() {
+            if (discoveryTimerId) {
+                clearInterval(discoveryTimerId);
+                discoveryTimerId = null;
+            } else if (page.value === 'discovery') {
+                startDiscoveryRefresh(true);
             }
         }
 
-        async function deleteInstance(inst) {
-            if (!confirm(`确定删除实例 "${inst.instanceId}"？`)) return;
-            const data = await request('/instances/' + inst.id, { method: 'DELETE' });
-            if (data !== null) {
-                showToast('实例已删除');
-                loadInstances();
-                loadOverview();
-            }
+        /** 将 Nacos 服务绑定到新路由（打开路由弹窗预填） */
+        function bindService(svc) {
+            page.value = 'routes';
+            editingRoute.value = null;
+            loadDiscoveryServices().catch(() => {});
+            Object.assign(routeForm, {
+                routeId: svc.service,
+                path: '',
+                enabled: true,
+                sortOrder: 0,
+                limitRate: 0,
+                circuitBreakerLimit: 50,
+                authPathsStr: '',
+                authMode: 'PASS_THROUGH',
+                discoveryServiceId: svc.service,
+                description: '',
+            });
+            showRouteModal.value = true;
         }
 
-        async function toggleInstanceHealth(inst) {
-            const healthy = !inst.healthy;
-            const data = await request(`/instances/${inst.id}/health?healthy=${healthy}`, { method: 'PATCH' });
-            if (data !== null) {
-                showToast(healthy ? '已标记为健康' : '已标记为不健康');
-                inst.healthy = healthy;
-            }
-        }
+        // ==================== 用户管理 ====================
+        const users = ref([]);
+        const showUserModal = ref(false);
+        const userForm = reactive({ username: '', password: '' });
+        const showPasswordModal = ref(false);
+        const passwordForm = reactive({ id: 0, username: '', oldPassword: '', newPassword: '' });
 
-        // ==================== Lifecycle ====================
-
-        // ==================== User Management ====================
         async function loadUsers() {
-            const data = await authRequest('/users');
-            if (data) users.value = data;
-        }
-
-        function openUserModal() {
-            userForm.username = '';
-            userForm.password = '';
-            showUserModal.value = true;
+            users.value = (await api('/api/auth/users')) || [];
         }
 
         async function createUser() {
-            if (!userForm.username || !userForm.password) {
-                showToast('用户名和密码不能为空', 'error');
-                return;
-            }
-            if (userForm.password.length < 6) {
-                showToast('密码不能少于6位', 'error');
-                return;
-            }
-            const data = await authRequest('/users', {
-                method: 'POST',
-                body: JSON.stringify({ username: userForm.username, password: userForm.password })
-            });
-            if (data !== null) {
-                showToast('用户已创建');
+            try {
+                await api('/api/auth/users', {
+                    method: 'POST',
+                    body: { username: userForm.username.trim(), password: userForm.password },
+                });
                 showUserModal.value = false;
-                loadUsers();
-            }
+                notify('用户已创建');
+                await loadUsers();
+            } catch { /* 失败提示已在 api 中弹出 */ }
         }
 
         async function deleteUser(user) {
-            if (!confirm(`确定删除用户 "${user.username}"？`)) return;
-            const data = await authRequest('/users/' + user.id, { method: 'DELETE' });
-            if (data !== null) {
-                showToast('用户已删除');
-                loadUsers();
+            if (user.username === currentUser.value) {
+                notify('不能删除当前登录用户', 'error');
+                return;
             }
-        }
-
-        function openPasswordModal(user) {
-            passwordForm.id = user.id;
-            passwordForm.username = user.username;
-            passwordForm.oldPassword = '';
-            passwordForm.newPassword = '';
-            showPasswordModal.value = true;
+            if (!confirm(`确认删除用户 ${user.username}？`)) return;
+            try {
+                await api(`/api/auth/users/${user.id}`, { method: 'DELETE' });
+                notify(`用户 ${user.username} 已删除`);
+                await loadUsers();
+            } catch { /* 失败提示已在 api 中弹出 */ }
         }
 
         async function changePassword() {
-            if (!passwordForm.oldPassword || !passwordForm.newPassword) {
-                showToast('请填写原密码和新密码', 'error');
-                return;
-            }
-            if (passwordForm.newPassword.length < 6) {
-                showToast('新密码不能少于6位', 'error');
-                return;
-            }
-            const data = await authRequest('/users/' + passwordForm.id + '/password', {
-                method: 'PUT',
-                body: JSON.stringify({ oldPassword: passwordForm.oldPassword, newPassword: passwordForm.newPassword })
-            });
-            if (data !== null) {
-                showToast('密码已修改');
+            try {
+                await api(`/api/auth/users/${passwordForm.id}/password`, {
+                    method: 'PUT',
+                    body: { oldPassword: passwordForm.oldPassword, newPassword: passwordForm.newPassword },
+                });
                 showPasswordModal.value = false;
-            }
-        }
-        function initDashboard() {
-            loadOverview();
-            loadMetrics();
-            loadRoutes();
+                notify('密码修改成功');
+            } catch { /* 失败提示已在 api 中弹出 */ }
         }
 
-        watch(page, (val) => {
-            if (val === 'dashboard') {
-                loadOverview();
-                loadMetrics();
-            } else if (val === 'routes') {
-                loadRoutes();
-            } else if (val === 'users') {
-                loadUsers();
+        // ==================== 启动恢复 ====================
+        (async () => {
+            if (!token.value) return;
+            try {
+                const me = await api('/api/auth/me');
+                currentUser.value = (me && me.username) || currentUser.value;
+                go('dashboard');
+            } catch {
+                // api 内部已强制登出
             }
-        });
-
-        onMounted(() => {
-            checkAuth().then(() => {
-                if (loggedIn.value) initDashboard();
-            });
-        });
-
-        onUnmounted(() => {
-            if (refreshTimer) clearInterval(refreshTimer);
-        });
+        })();
 
         return {
-            loggedIn, currentUser, loginForm, loginError, loginLoading, doLogin, doLogout,
-            page, overview, metrics, metricsCardClass,
-            routes, routeTotal, routePageNum, routePageSize, searchRouteId,
-            currentRoute, detailRoute, instances, autoRefresh, toggleAutoRefresh,
-            showRouteModal, showInstanceModal, editingRoute, editingInstance,
-            routeForm, instanceForm, toast,
-            users, showUserModal, showPasswordModal, userForm, passwordForm,
-            publishRoutes, loadRoutes, openRouteModal, saveRoute, deleteRoute, toggleRoute, openRouteDetail,
-            openInstances, loadInstances, openInstanceModal, saveInstance, deleteInstance, toggleInstanceHealth,
-            loadUsers, openUserModal, createUser, deleteUser, openPasswordModal, changePassword
+            // 公共
+            toast, fmtPct,
+            // 登录
+            loggedIn, currentUser, loginForm, loginLoading, loginError, doLogin, doLogout,
+            // 页面
+            page, go,
+            // 仪表盘
+            overview, metrics, toggleDashboardRefresh, publishRoutes,
+            // 路由
+            routes, routeTotal, routePageNum, routePageSize, routeSearch, routeEnabledFilter,
+            loadRoutes, reloadRoutes, toggleRoute, deleteRoute, openRouteDetail,
+            showRouteModal, editingRoute, routeForm, openRouteModal, saveRoute, detailRoute,
+            // 实例
+            currentRoute, instances, loadInstances, openInstances,
+            toggleInstanceHealth, deleteInstance,
+            showInstanceModal, editingInstance, instanceForm, openInstanceModal, saveInstance,
+            // 服务发现
+            discoveryInfo, discoveryServices, loadDiscovery, toggleDiscoveryRefresh, bindService,
+            // 用户
+            users, showUserModal, userForm, openUserModal, createUser,
+            showPasswordModal, passwordForm, openPasswordModal, changePassword, deleteUser,
         };
-    }
+    },
 }).mount('#app');
