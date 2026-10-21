@@ -486,3 +486,71 @@ select.input { cursor: pointer; }
     .main { margin-left: 60px; padding: 20px; }
     .card-grid { grid-template-columns: 1fr 1fr; }
 }
+
+/* ==================== 表格横向适配（宽表在窄屏可滚动） ==================== */
+.card .table {
+    display: block;
+    overflow-x: auto;
+    white-space: nowrap;
+}
+.card .table thead,
+.card .table tbody {
+    display: table;
+    width: 100%;
+    table-layout: auto;
+}
+.table td.actions,
+.table th:last-child {
+    white-space: nowrap;
+}
+.table th,
+.table td {
+    padding: 10px 8px;
+    font-size: 13px;
+}
+.table td.actions .btn-sm {
+    padding: 4px 10px;
+    font-size: 12px;
+    margin-right: 4px;
+}
+
+/* ==================== 导航项可键盘聚焦 ==================== */
+.nav-item:focus-visible {
+    outline: 2px solid var(--primary);
+    outline-offset: 2px;
+}
+
+/* ==================== 表单提示文字 ==================== */
+.form-hint {
+    display: block;
+    margin-top: 6px;
+    font-size: 12px;
+    color: var(--text-secondary, #86868b);
+}
+
+/* ==================== 详情页返回链接 ==================== */
+.back-link {
+    color: var(--primary);
+    cursor: pointer;
+    text-decoration: none;
+    font-size: 14px;
+    margin-right: 6px;
+}
+.back-link:hover {
+    text-decoration: underline;
+}
+
+/* ==================== 标签列表（认证路径/实例明细） ==================== */
+.tag-list {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px;
+}
+
+/* ==================== 危险色文字 ==================== */
+.text-danger {
+    color: #d92c2c;
+}
+.stat-card-danger .stat-value {
+    color: #d92c2c;
+}

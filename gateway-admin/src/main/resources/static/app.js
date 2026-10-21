@@ -432,6 +432,11 @@ createApp({
             users.value = (await api('/api/auth/users')) || [];
         }
 
+        function openUserModal() {
+            Object.assign(userForm, { username: '', password: '' });
+            showUserModal.value = true;
+        }
+
         async function createUser() {
             try {
                 await api('/api/auth/users', {
@@ -455,6 +460,11 @@ createApp({
                 notify(`用户 ${user.username} 已删除`);
                 await loadUsers();
             } catch { /* 失败提示已在 api 中弹出 */ }
+        }
+
+        function openPasswordModal(user) {
+            Object.assign(passwordForm, { id: user.id, username: user.username, oldPassword: '', newPassword: '' });
+            showPasswordModal.value = true;
         }
 
         async function changePassword() {
