@@ -29,6 +29,7 @@ public class DashboardService {
     private final GatewayRouteMapper routeMapper;
     private final GatewayServiceInstanceMapper instanceMapper;
     private final StringRedisTemplate redisTemplate;
+    private final NacosClientService nacosClientService;
 
     /**
      * 获取概览数据
@@ -42,8 +43,37 @@ public class DashboardService {
         ));
 
         List<GatewayServiceInstance> instances = instanceMapper.selectList(null);
-        vo.setInstanceCount(instances.size());
-        vo.setHealthyInstanceCount(instances.stream().filter(GatewayServiceInstance::getHealthy).count());
+        long staticCount = instances.size();
+        long staticHealthy = instances.stream().filter(GatewayServiceInstance::getHealthy).count();
+
+        // 绑定 Nacos 的路由没有静态实例，其实例来自注册中心：按绑定服务去重后统计
+        long discoveredCount = 0;
+        long discoveredHealthy = 0;
+        try {
+            Set<String> discoveredServices = new HashSet<>();
+            for (GatewayRoute route : routeMapper.selectList(null)) {
+                String svc = route.getDiscoveryServiceId();
+                if (svc != null && !svc.isBlank()) {
+                    discoveredServices.add(svc);
+                }
+            }
+            if (!discoveredServices.isEmpty()) {
+                Map<String, List<NacosClientService.InstanceInfo>> all = nacosClientService.listServicesWithInstances();
+                for (String svc : discoveredServices) {
+                    List<NacosClientService.InstanceInfo> list = all.get(svc);
+                    if (list == null) {
+                        continue;
+                    }
+                    discoveredCount += list.size();
+                    discoveredHealthy += list.stream().filter(NacosClientService.InstanceInfo::healthy).count();
+                }
+            }
+        } catch (Exception e) {
+            log.warn("统计注册中心实例失败: {}", e.getMessage());
+        }
+
+        vo.setInstanceCount(staticCount + discoveredCount);
+        vo.setHealthyInstanceCount(staticHealthy + discoveredHealthy);
 
         return vo;
     }
